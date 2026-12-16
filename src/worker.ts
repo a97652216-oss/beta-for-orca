@@ -1,3 +1,4 @@
+import {pendingPrompts} from './board'
 // Il worker del plugin. Tiene il quadro aggiornato in tempo reale: giri di lettura che non si
 // sovrappongono, fatti partire dal tempo, dagli eventi di Orca e dai file che cambiano; a ogni giro
 // avvisa il pannello, aggiorna la voce nella barra di stato.
@@ -207,7 +208,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
             const local = componi({ adesso, cli: { parte, quando: adesso, errore: null },
               motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces },
               botInArrivo: imp.botAttesi, foto, casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox })
-            preview = { ...local, preview: true, invioScelte: quadro?.invioScelte, scelte: quadro?.scelte }
+            preview = { ...local, preview: true, invioScelte: quadro?.invioScelte ?? null, scelte: quadro?.scelte ?? {} }
             orca.panels.post('regia.cambiato', { quando: adesso })
           }
         })
@@ -649,7 +650,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       try {
         const exe = eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria)
         const i = await leggiItem(dip, exe, row.number)
-        if (i?.number !== row.number || i.uid !== row.uid || i.owner?.botId !== row.bot ||
+        if ((row.status==='needs_you' && !pendingPrompts(i,dip.casa,dip.adesso()).length) || i?.number !== row.number || i.uid !== row.uid || i.owner?.botId !== row.bot ||
             i.chat?.id !== row.chat || i.status !== row.status || (i.question?.eventId ?? '') !== row.event ||
             (row.status === 'done' && i.closedAt !== row.time)) return changed
         // Only a user click can reveal the verified local chat. Never answer, send or fall back to Home.

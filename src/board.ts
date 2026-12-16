@@ -48,7 +48,7 @@ export function board(raw: CliGrezza, bots: Bot[], home: string): Board {
       const event = i.question?.eventId ?? ''
       const key = JSON.stringify([id,i.uid,i.status,event,chat,i.closedAt])
       const row: ItemRow = {
-        key, number:i.number, uid:i.uid, owner:b.nome, bot:b.id, status:i.status, title:corto(i.title,140,home),
+        key, number:i.number, uid:i.uid ?? '', owner:b.nome, bot:b.id, status:i.status, title:corto(i.title,140,home),
         chat, chatTitle:corto(i.chat?.title,80,home), event, time:i.lastActivityAt || 0, note:'', links:[],
         target: !b.server && i.uid && uuid.test(b.id) && uuid.test(chat) ? { itemKey:key, percorso:null, terminale:null } : null
       }
@@ -61,10 +61,9 @@ export function board(raw: CliGrezza, bots: Bot[], home: string): Board {
           .map(l => corto(l.ref, 512, home)).filter(Boolean)
         result.completed.push(row)
       } else if (i.status === 'needs_you' && !i.closedAt) {
-        const ask = normaDomanda(i.question,home)
-        const prompts = ask?.domande.filter(d => d.opzioni.length || /[?？]$/.test(d.chiede)).map(d => d.chiede)
-        if (typeof event !== 'string' || !event.trim() || !prompts?.length || (i.snoozedUntil && i.snoozedUntil > (raw.sourceTimes?.bots || 0)) || i.question?.answeredAt || i.question?.resolvedAt) {
-          result.unclear++
+        const prompts=pendingPrompts(i,home,raw.sourceTimes?.bots||Date.now())
+        if(!prompts.length){
+          if(!settled(i.question)) result.unclear++
           continue
         }
         row.note = prompts.join(' · ')
@@ -77,4 +76,20 @@ export function board(raw: CliGrezza, bots: Bot[], home: string): Board {
   }
   for (const list of [result.completed,result.pending,result.review]) list.sort((a,b) => b.time - a.time)
   return result
+}
+
+const settled=(q: Raw | undefined)=>!!q && !!(q.answeredAt || q.resolvedAt || q.dismissedAt ||
+  q.answered===true || q.resolved===true || ['answered','resolved','dismissed','cancelled','expired'].includes(q.status))
+
+export function pendingPrompts(i:Raw,home:string,now:number):string[]{
+  const q=i?.question
+  if(i?.status!=='needs_you' || i.closedAt || i.snoozedUntil>now || typeof q?.eventId!=='string' ||
+     !q.eventId.trim() || settled(q) || (validTime(q.expiresAt) && q.expiresAt<=now)) return []
+  const raw=Array.isArray(q.ask?.questions)&&q.ask.questions.length?q.ask.questions:q.decisions
+  const remaining=Array.isArray(raw)?raw.filter(x=>!settled(x)):[]
+  const ask=normaDomanda(q.ask?.questions?.length?{...q,ask:{...q.ask,questions:remaining},decisions:[]}:{...q,decisions:remaining},home)
+  const prompts=ask?.domande.map(d=>d.chiede).filter(Boolean) || []
+  if(!prompts.length && !raw?.length && typeof q.text==='string' && /[?？]$/.test(q.text.trim()))
+    prompts.push(corto(senzaPercorsi(q.text),200,home))
+  return prompts
 }

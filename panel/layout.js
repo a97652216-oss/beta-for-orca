@@ -1,8 +1,10 @@
+import {t as ui, bindLabels} from './locale.js'
+import {portraitControls} from './portrait.js'
 // This is presentation state only. Neither the queue nor any host task is a write target.
 export const key='beta.layout.v1'
 export const identity=b=>JSON.stringify([b.server?.via||'',b.id])
 export function clean(value) {
-  return {radial:value?.radial===true, center:typeof value?.center==="string"?value.center:"",lead:typeof value?.lead==='string'?value.lead:'',
+  return {effect:['dash','electric'].includes(value?.effect)?value.effect:'flow',lead:typeof value?.lead==='string'?value.lead:'',
     order:Array.isArray(value?.order)?[...new Set(value.order.filter(x=>typeof x==='string'))]:[]}
 }
 export function arrange(q,people,rows,value) {
@@ -14,7 +16,7 @@ export function arrange(q,people,rows,value) {
   const rank=b=>order.indexOf(identity(b))<0?Infinity:order.indexOf(identity(b))
   const owners=people.filter(b=>b!==lead).sort((a,b)=>rank(a)-rank(b))
   const mode=saved?(lead?'已固定':'已离线'):lead?(match===inherited?'沿用设置':'派工推定'):'选择统筹'
-  return {lead,owners,mode}
+  return {lead,owners,mode:ui(mode)}
 }
 export function move(order,from,to) {
   const result=[...order], a=order.indexOf(from), b=order.indexOf(to)
@@ -27,11 +29,19 @@ export function installLayout(api,state,render) {
   dialog.setAttribute('aria-label','调整看板')
   dialog.innerHTML=`<header><b>调整看板</b><button id="layout-close">关闭</button></header>
     <p>仅改变显示，不调整派工或队列。可拖到统筹位，或用下方按钮选择和排序。</p>
+    <div class="portrait-actions"><button id="portrait-choose">选择 Boss 头像</button><button id="portrait-reset">重置头像</button>
+    <input hidden id="portrait-file" type="file" accept="image/png,image/jpeg,image/webp"><small id="portrait-status" role="status">PNG、JPEG、WebP · 居中方形裁切</small></div>
     <div id="arrange"></div><button id="auto">恢复自动与默认顺序</button>`
   document.body.append(dialog)
+  bindLabels(dialog)
+  portraitControls(dialog,api,state,render)
   const current=()=>document.querySelector('.org')
-  const members=()=>[...document.querySelectorAll('.org .owner')]
+  const members=()=>[...document.querySelectorAll('.org .owner'),...document.querySelectorAll('.org [data-reserve]')]
   const getId=n=>n.dataset.person
+  function linePreference(){
+    for(const button of document.querySelectorAll('[data-effect]'))button.setAttribute('aria-pressed',String(button.dataset.effect===state.layout.effect))
+  }
+  linePreference()
   let writes=Promise.resolve(), revision=0
   const status=document.createElement('div')
   status.id='layout-status'
@@ -39,13 +49,14 @@ export function installLayout(api,state,render) {
   document.querySelector('.testa').after(status)
   function change(layout,id) {
     state.layout=clean(layout)
+    linePreference()
     state.node=id||''
     render()
     const value=state.layout, n=++revision
     status.textContent=''
     writes=writes.then(async()=>{
       try {await api.storage.set(key,value)}
-      catch {if (n===revision) status.textContent='布局仅在当前面板生效，本机保存失败。'}
+      catch {if (n===revision) status.textContent=ui('布局仅在当前面板生效，本机保存失败。')}
     })
     if (dialog.open) list(id)
   }
@@ -69,20 +80,20 @@ export function installLayout(api,state,render) {
     const lead=current()?.querySelector('.lead')
     if(!lead) {dialog.close();return}
     const title=document.createElement('b')
-    title.textContent='统筹 · '+(getId(lead)?lead.querySelector('strong').textContent:lead.querySelector('small').textContent)
+    title.textContent=ui('统筹')+' · '+(getId(lead)?lead.querySelector('strong').textContent:lead.querySelector('small').textContent)
     root.replaceChildren(title)
     const entries=members()
     let nextFocus
     entries.forEach((n,i)=>{
       const row=document.createElement('div')
       const name=document.createElement('span')
-      name.textContent=n.querySelector('strong').textContent
+      name.textContent=n.dataset.full||n.querySelector('strong').textContent
       row.append(name)
       for (const [text,position] of [['设为统筹',lead],['左移',entries[i-1]],['右移',entries[i+1]]]){
         const button=document.createElement('button')
-        button.textContent=text
+        button.textContent=ui(text)
         button.disabled=!position
-        button.setAttribute('aria-label',name.textContent+' '+text)
+        button.setAttribute('aria-label',name.textContent+' '+ui(text))
         button.onclick=()=>apply(getId(n),position)
         row.append(button)
         if (focus===n.dataset.node && position && !nextFocus) nextFocus=button
@@ -92,17 +103,14 @@ export function installLayout(api,state,render) {
     if (focus) (nextFocus||dialog.querySelector('#layout-close')).focus()
   }
   dialog.querySelector('#layout-close').onclick=()=>dialog.close()
-  dialog.querySelector('#auto').onclick=()=>change({radial:state.layout.radial},'')
+  dialog.querySelector('#auto').onclick=()=>change({effect:state.layout.effect},'')
   document.addEventListener('click',ev=>{
-    const option=ev.target.closest('[data-angle]')
-    if (!option) return
-    change({...state.layout,radial:option.dataset.angle==='radial'},state.node)
-    document.querySelector('[data-angle="'+option.dataset.angle+'"]')?.focus({preventScroll:true})
-  })
-  document.addEventListener('change',ev=>{
-    if(ev.target.id!=='center') return
-    change({...state.layout,center:ev.target.value},state.node)
-    document.getElementById('center')?.focus({preventScroll:true})
+    const effect=ev.target.closest('[data-effect]')
+    if(effect){
+      change({...state.layout,effect:effect.dataset.effect},state.node)
+      document.querySelector('[data-effect="'+effect.dataset.effect+'"]')?.focus({preventScroll:true})
+      return
+    }
   })
   let gesture
   const end=()=>{

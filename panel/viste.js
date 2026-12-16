@@ -1,4 +1,5 @@
-import { organization } from './organization.js'
+import {t as ui, english, taskTitle, taskReason} from './locale.js'
+import { organization, tone } from './organization.js'
 import { roster, threads } from './matrix.js'
 // Le viste del pannello (con le foto profilo e le icone dei bot) come funzioni pure: dal quadro
 // del worker a stringhe HTML. Niente DOM e niente `orca` qui dentro: così si provano con `orca plugin test`.
@@ -127,7 +128,7 @@ export function fonti(q, ora) {
   // Un server abbinato acceso nel menu che non risponde si segnala: quello che ha resta com'era.
   if (f.cli.ok) for (const s of f.cli.server ?? []) if (s.letto && !s.ok) righe.push(T.fonti.serverSilent(s.nome))
   const avvisi = f.cli.ok && f.cli.parziale ? [T.fonti.botsPartial(fa(f.cli.parziale.da, ora), f.cli.parziale.secondi)] : []
-  if (q.fonti.cli.ok && !q.matrix && !q.fonti.cli.parziale) righe.push('工作区状态未更新')
+  if (q.fonti.cli.ok && !q.matrix && !q.fonti.cli.parziale) righe.push(ui('工作区状态未更新'))
   return motoreFermo(q, ora) + righe.map((t) => `<span class="fonte guasto">${segno('errore')}<span>${e(t)}</span></span>`).join('') + avvisi.map((t) => `<span class="fonte avviso">${segno('aspetta')}<span>${e(t)}</span></span>`).join('')
 }
 
@@ -370,7 +371,7 @@ function elencoTabellone(q, v, filtrato) {
 }
 
 export function piede(q) {
-  return q.fonti.cli.ok && !q.fonti.cli.parziale ? 'Beta · 项目视图' : '数据未更新'
+  return q.fonti.cli.ok && !q.fonti.cli.parziale ? ui('Beta · 项目视图') : ui('数据未更新')
 }
 
 export function schede(q) {
@@ -883,8 +884,8 @@ function disegno(f, largo, vista = {}) {
     const yWk = y - A.wk / 2, yWkGiu = y + A.wk / 2
     const terminale = azApri(w.apri)
     const owner = capo ? (w.sender ? w.sender + ' → ' : '负责人 · ') + capo.nome : '负责人 · 未确认'
-    const status = w.pinned && w.stato === 'fermo' ? '待命' : dici(w.stato)
-    const dice = [w.nome, owner, w.action, w.agent, status + per, w.reason, w.updated ? '更新于 ' + new Date(w.updated).toLocaleString('zh-CN') : '', terminale ? T.openInOrca : '']
+    const status = w.pinned && w.stato === 'fermo' ? ui('待命') : dici(w.stato)
+    const dice = [w.nome, owner, w.action, w.agent, status + per, w.reason, w.updated ? '更新于 ' + new Date(w.updated).toLocaleString(english()?'en-US':'zh-CN') : '', terminale ? T.openInOrca : '']
     if (p) {
       const side = xw[i] < W / 2 ? 7 : W - 7
       const start = p.x + (capo.figli.length ? wb / 2 - 7 : 0)
@@ -1384,14 +1385,12 @@ function menuServer(q) {
 
 export function panoramica(q, ora, vista = {}) {
   const members = roster(q)
-  const cards = members.map(b => ({ ...b, work: [...b.work].sort(primaInCorso), figli: [...b.figli].sort(primaInCorso) }))
-  const details = { ...q, bot: cards, botInArrivo: [], coda: { ...q.coda, diTutti: true } }
   return `
-    ${q.matrixPartial || q.board?.partial ? '<p class="hint">数据不全，首屏仅显示已读取状态。</p>' : ''}
+    ${q.matrixPartial || q.board?.partial ? '<p class="hint">' + ui('数据不全，首屏仅显示已读取状态。') + '</p>' : ''}
     ${organization(q, members, tasks(q).rows, ora, vista, { e, ritratto, suaDi, durata, boss: EDIZIONE.tu.foto(128) })}
-    <div class="tools"><button data-vista="ufficio">办公室</button><button data-vista="flussi">消息流转</button><button data-vista="coda">原队列</button></div>
-    ${q.bot.some(b => b.server?.vecchio) ? '<p class="muto">配对服务器未更新</p>' : ''}
-    ${tabelle(details, ora, vista)}${menuServer(q)}`
+    <div class="tools"><button data-vista="ufficio">${ui('办公室')}</button><button data-vista="flussi">${ui('消息流转')}</button><button data-vista="coda">${ui('原队列')}</button></div>
+    ${q.bot.some(b => b.server?.vecchio) ? '<p class="muto">' + ui('配对服务器未更新') + '</p>' : ''}
+    ${menuServer(q)}`
 }
 
 // ---------- Flussi ----------
@@ -1416,9 +1415,9 @@ export function flussi(q, ora, vista = {}) {
   }
   const filtri = Object.keys(TIPI).map((t) => [t, q.messaggi.filter((m) => m.tipo === t).length]).filter(([, n]) => n)
   return `<h2>${T.who}</h2>
-    ${q.matrixPartial || q.board?.partial ? '<p class="hint">数据不全，首屏仅显示已读取状态。</p>' : ''}
+    ${q.matrixPartial || q.board?.partial ? '<p class="hint">' + ui('数据不全，首屏仅显示已读取状态。') + '</p>' : ''}
     ${organization(q, roster(q), tasks(q).rows, ora, vista, { e, ritratto, suaDi, durata, boss: EDIZIONE.tu.foto(128) })}
-    <div class="tools"><button data-vista="ufficio">办公室</button><button data-vista="flussi">消息流转</button><button data-vista="coda">原队列</button></div>
+    <div class="tools"><button data-vista="ufficio">${ui('办公室')}</button><button data-vista="flussi">${ui('消息流转')}</button><button data-vista="coda">${ui('原队列')}</button></div>
     <h2>${T.flussi.recent} <small class="num">${q.messaggi.length}</small></h2>
     ${q.messaggi.length ? `<div class="filtri legenda"><button type="button" data-filtro-tipo="" aria-pressed="${!tipo}"><i></i>${T.flussi.all} <b>${q.messaggi.length}</b></button>${filtri.map(([t, n]) => `<button type="button" class="c-${TIPI[t][1]}" data-filtro-tipo="${t}" aria-pressed="${tipo === t}"><i></i>${TIPI[t][0]} <b>${n}</b></button>`).join('')}</div>
     <ul class="posta">${mostrati.map(riga).join('')}</ul>
@@ -1711,7 +1710,13 @@ export function tasks(q) {
   const rows = [...(q.matrix || []), ...(q.board?.sessions || [])]
   const run = rows.filter(t => t.state === 'working')
   const rest = rows.filter(t => t.state !== 'working')
-  const pending = q.board?.pending || []
+  const pending = (q.board?.pending || []).filter(row=>{
+    const question=q.coda.voci.find(v=>v.numero===row.number && v.domanda?.evento===row.event && (v.uid===row.uid || v.uid===row.bot+':'+row.uid))
+    if (!question?.domanda.domande.length) return true
+    // Only a completed relay for each single-choice prompt suppresses the
+    // same event. Opening a conversation or copying text is never an answer.
+    return !question.domanda.domande.every((d,i)=>!d.multi && !!q.scelte?.[question.uid+':'+row.event+':'+i])
+  })
   const completed = q.board?.completed || []
   const partial = !q.board || q.board.partial
   return { rows, run, rest, pending, completed, partial, incomplete: partial || q.board.historyPartial }
@@ -1721,63 +1726,122 @@ export function summary(q, data) {
   const {run, pending, rest, partial} = data
   const missing = !q.matrix || q.matrixPartial || !q.board
   const metric = (view,label,n,unknown,cls) => `<button type="button" class="tab-n ${cls}" data-vista="${view}"><b>${countLabel(n,unknown)}</b>${label}</button>`
-  return `<div class="meters">${metric('doing','运行',run.length,missing,'c-lavoro')}${metric('pending','需确认',pending.length,partial,'c-aspetta')}${metric('doing','等待 / 异常',rest.length,missing,'c-fermo')}</div>`
+  return `<div class="meters">${metric('doing',ui('运行'),run.length,missing,'c-lavoro')}${metric('pending',ui('需确认'),pending.length,partial,'c-aspetta')}${metric('doing',ui('等待/异常'),rest.length,missing,'c-fermo')}</div>`
 }
 function entry(target, label) {
-  if (!target) return '<span class="hint">请在 Orca 中查找原记录</span>'
+  if (!target) return '<span class="hint">' + ui('请在 Orca 中查找原记录') + '</span>'
   const key = e(JSON.stringify(target))
   return `<button class="route" type="button" data-k="${key}" data-apri="${key}">${label} ↗</button>`
 }
-const stamp = t => new Date(t).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
+const stamp = t => new Date(t).toLocaleString(english()?'en-US':'zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 const states = {working:'运行中',permission:'等待授权',blocked:'受阻',waiting:'等待输入',error:'出错',failed:'失败'}
 function execution(t, q, now) {
-  const name = q.bot.find(b => b.id === t.owner)?.nome || '归属未知'
-  const elapsed = t.state !== 'working' ? '' : t.started && t.started <= now ? ' · 已运行 ' + durata((now-t.started)/1000) : ' · 时长未知'
+  const name = q.bot.find(b => b.id === t.owner)?.nome || ui('归属未知')
+  const elapsed = t.state !== 'working' ? '' : t.started && t.started <= now ? ' · '+ui('已运行')+' ' + durata((now-t.started)/1000) : ' · '+ui('时长未知')
   const cls = t.state === 'working' ? 'c-lavoro' : ['failed','error'].includes(t.state) ? 'c-errore' : 'c-aspetta'
-  return `<article class="record ${cls}"><div class="phase">${e(states[t.state] || t.state)}${elapsed}</div>
-    <h3>${e(t.action)}</h3><p>${e(name)} · ${e(t.project)}</p>
-    ${t.reason ? `<p>${e(t.reason)}</p>` : ''}${entry(t.target,t.target?.terminale?'打开原会话':'打开工作区')}</article>`
+  return `<article class="record ${cls}" data-tone="${tone([t])}"><div class="phase">${e(ui(states[t.state]) || t.state)}${elapsed}</div>
+    <h3>${e(taskTitle(t.action))}</h3><p>${e(name)} · ${e(t.project)}</p>
+    ${t.reason ? `<p>${e(taskReason(t.reason))}</p>` : ''}${entry(t.target,t.target?.terminale?ui('打开原会话'):ui('打开工作区'))}</article>`
 }
 function delivery(ref) {
   const pr = /^pr:([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref)
   const url = pr ? 'https://github.com/' + pr[1] + '/pull/' + pr[2] : ref
   if (/^https:\/\/[^\s]+$/i.test(url) && !url.endsWith('…')) return `<button type="button" class="route" data-link="${e(url)}">${e(ref)} ↗</button>`
-  return `<p>交付位置 · ${e(ref)}</p>`
+  return `<p>${ui('交付位置')} · ${e(ref)}</p>`
 }
 function itemCard(row) {
   const done = row.status === 'done'
-  return `<article class="record ${done ? 'c-finito' : 'c-aspetta'}" data-item="${row.number}">
+  return `<article class="record ${done ? 'c-finito' : 'c-aspetta'}" data-tone="${done?'done':'waiting'}" data-item="${row.number}">
     <div class="phase">#${row.number} · ${e(row.owner)}</div><h3>${e(row.title)}</h3>
-    ${done ? `<time>完成于 ${stamp(row.time)}</time>` : ''}
+    ${done ? `<time>${ui('完成于')} ${stamp(row.time)}</time>` : ''}
     ${row.note ? `<p class="note">${e(row.note)}</p>` : ''}${row.links.map(delivery).join('')}
-    ${row.chatTitle ? `<p>对话 · ${e(row.chatTitle)}</p>` : ''}
-    ${entry(row.target,'打开原对话')}</article>`
+    ${row.chatTitle ? `<p>${ui('对话')} · ${e(row.chatTitle)}</p>` : ''}
+    ${entry(row.target,ui('打开原对话'))}</article>`
 }
 const section = (label,body) => body ? `<h2>${label}</h2><div class="records">${body}</div>` : ''
-export function doing(q, now, { data, idle }) {
-  const { rows, run, rest, partial } = data
-  const standby = roster(q).filter(b => !rows.some(t => t.owner === b.id) && b.sessione?.stato !== 'al lavoro')
-  const cards = list => list.map(t => execution(t,q,now)).join('')
-  const missing = !q.matrix || q.matrixPartial || !q.board
-  return `${missing ? '<p class="hint">执行数据不完整，运行总数未知</p>' : ''}
-    ${section('运行中 · ' + countLabel(run.length,missing),cards(run)) || (missing ? '' : '<p class="hint">当前没有运行中的任务</p>')}
-    ${section('等待与异常',cards(rest))}
-    ${section('线程已收尾 · 事项待验收',q.board?.review.map(itemCard).join(''))}
-    ${partial ? '<p class="hint">部分事项未读取，收尾记录可能不全。</p>' : ''}
-    ${!missing && standby.length ? `<button type="button" class="fold" data-idle data-k="idle" aria-expanded="${!!idle}">${idle ? '▾' : '▸'} 待命 · ${standby.length}</button>
-    ${idle ? standby.map(b => `<button type="button" class="route" data-vai="bot:${e(b.nome)}">${e(b.nome)} →</button>`).join('') : ''}` : ''}`
+export function doing(q, now, view={}) {
+  const {rows,partial}=view.data||tasks(q)
+  const people=roster(q), sessions=new Set((q.board?.sessions||[]).map(t=>t.key))
+  const positions=new Map([...(view.ordineBot||new Map(people.map(b=>[b.id,true]))).keys()].map((id,i)=>[id,i]))
+  const sandbox=inSandbox(q)
+  const classic=!view.display||view.display==='visual'
+  const owners=people.map(b=>{
+    const list=rows.filter(t=>t.owner===b.id)
+    const sub=b.figli.filter(f=>f.tipo==='sub' && !f.vecchio && f.stato==='lavoro')
+    const own=list.find(t=>sessions.has(t.key)&&t.state==='working')
+    const useful=name=>name && name!=='未提供任务标题' && ![b.nome,b.nome.split(' · ')[0]].includes(name.trim())
+    const children=list.filter(t=>!sessions.has(t.key)&&t.state==='working')
+    const child=children.find(t=>useful(t.action))||children[0]
+    const personal=!!own || (!list.some(t=>sessions.has(t.key)) && b.sessione?.stato==='al lavoro')
+    const live=personal || !!child || sub.length>0
+    const decision=(view.data||tasks(q)).pending.some(r=>r.bot===b.id)
+    const state=live?'running':tone(list,decision)
+    const current=child||own||(!live && (list.find(t=>tone([t])===state)||list[0]))
+    const label=personal?(child||sub.length?ui('本人及子任务运行'):ui('本人运行中')):live?ui('子任务运行中'):current?ui(states[current.state]):decision?ui('需确认'):q.matrixPartial?ui('状态未知'):ui('待命')
+    const started=current?current.started:sub[0]?.da||(personal?b.sessione?.da:null)
+    const title=useful(current?.action)?current.action:sub.find(f=>useful(f.nome))?.nome||
+      (useful(current?.project)&&current.project!=='机器人对话'?current.project:'')||
+      (decision&&!live?(view.data||tasks(q)).pending.find(r=>r.bot===b.id)?.title:'')||
+      (live?ui('未提供任务标题'):ui('暂无运行任务'))
+    const ageOf=start=>start>0 && start<=now ? durata((now-start)/1000).replace('分钟','分').replace('小时','时').replace(/(\d)\s+(分|时|秒)/,'$1$2') : ui('时长未知')
+    const age=live||current ? ageOf(started):''
+    const photo=view.display==='text'?'':ritratto({nome:b.nome,bot:true,foto:b.foto,sua:suaDi(b),emoji:b.emoji,sbx:sandbox.perBot.get(b.id)})
+    const chat=chatDi(b)
+    const entryPoint=chat?`<button class="route"${azApri(chat)}>${ui('打开聊天')}</button>`:''
+    const field=(cn,en,value)=>value?`<div class="work-field"><span>${english()?en:cn}</span><div>${value}</div></div>`:''
+    const agent=b.agente||own?.executor||child?.executor
+    const session=own||list.find(t=>sessions.has(t.key))
+    const ownStatus=session?ui(states[session.state]):b.sessione?dici(b.sessione.stato):''
+    const sessionStart=session?session.started:b.sessione?.da
+    const sessionInfo=ownStatus?e(ownStatus)+(sessionStart?' · '+ageOf(sessionStart):''):''
+    const personalInfo=classic?(agent||sessionInfo?`<div class="stat">${agent?rigaStat('agent',english()?'Agent':'代理',e(agent)):''}${sessionInfo?rigaStat('session',english()?'Chat':'会话',sessionInfo):''}</div>`:''):field('代理','Agent',e(agent))+field('会话','Chat',sessionInfo)
+    const pending=(view.data||tasks(q)).pending.filter(r=>r.bot===b.id)
+    const todo=[pending.length?pending.length+(english()?' to review':' 待确认'):'',b.item.length?b.item.length+(english()?' in progress':' 进行中'):''].filter(Boolean).join(' · ')
+    const tasksHere=[...list].filter(t=>!sessions.has(t.key)).sort((a,b)=>Number(b.state==='working')-Number(a.state==='working'))
+    const thread=(project,name,phase,start,target,reason='',tag=english()?'Worker':'工作线程')=>{
+      const content=`<strong>${e(project)}</strong>${useful(name)&&name!==project?' · '+e(name):''}`
+      return `<div class="thread">${target?`<button type="button" class="thread-link" data-apri="${e(JSON.stringify(target))}" title="${ui('打开原会话')}">${content} ↗</button>`:content}<p>${e(phase)} <span class="age">· ${ageOf(start)}</span></p>${classic?`<span class="etichetta">${tag}</span>`:''}${reason?'<p>'+e(taskReason(reason))+'</p>':''}</div>`
+    }
+    const threadRows=tasksHere.map(t=>thread(t.project||(english()?'Unknown project':'项目未知'),t.action,ui(states[t.state])||t.state,t.started,t.target,t.reason)).join('')+
+      sub.map(f=>thread(english()?'Child task':'子任务',f.nome,ui('子任务运行中'),f.da,f.apri,'',english()?'Child':'子任务')).join('')
+    const sessionsMore=list.filter(t=>sessions.has(t.key)&&t!==session).map(t=>thread(ui('机器人对话'),t.action,ui(states[t.state]),t.started,t.target,'',english()?'Chat':'会话')).join('')
+    const about=b.specialita?classic?`<p class="bot-cosa">${e(b.specialita)}</p>`:`<details data-owner-detail="${e(b.id)}"><summary>${english()?'Role':'角色介绍'}</summary><p>${e(b.specialita)}</p></details>`:''
+    const actions=`<div class="person-links">${session?.target?entry(session.target,ui('打开原会话')):''}${entryPoint}${tastiSandbox(sandbox.perBot.get(b.id),'bot:'+b.id)}</div>`
+    const summary=`<strong>${e(b.nome)}</strong><p class="${live?'active-label':''}">${e(label)}${!classic&&age?` <span class="age">· ${age}</span>`:''}</p>`
+    const intro=classic?`<header class="bot-testa">${photo}<div class="bot-chi"><div class="bot-riga">${summary}</div>${about}${actions}</div></header>`:`<header>${photo}<div>${summary}</div></header>${actions}`
+    const running=tasksHere.filter(t=>t.state==='working').length+sub.length
+    const count=classic&&threadRows?`<p class="jobs-count">${tasksHere.length+sub.length} ${english()?'started':'已启动'} · ${running} ${ui('运行中')}</p>`:''
+    const titles=classic&&live?b.item.filter(i=>i.consegne.some(d=>d.stato==='working') || children.some(t=>t.action===i.titolo)).map(i=>`<p class="item-line">◇ ${e(i.titolo)}</p>`).join(''):''
+    const nowLine=classic&&age?`<div class="now-phase">${e(label)} <span class="age">· ${age}</span></div>`:''
+    return {live,order:positions.get(b.id),html:`<article class="record person-card${classic?' box classic':''}" data-tone="${state}" data-bot="${e(b.nome)}" tabindex="-1">
+      ${classic?`<span class="tag">${english()?'Bot':'机器人'}</span>`:''}${intro}${personalInfo}
+      ${field('现在','Now',nowLine+'<h3>'+e(title)+'</h3>')}
+      ${field('待办','Items',todo+titles)}
+      ${field('已启动','Jobs',count+threadRows)}
+      ${sessionsMore}${classic?'':about}
+    </article>`}
+  }).sort((a,b)=>Number(b.live)-Number(a.live)||a.order-b.order)
+  const unassigned=rows.filter(t=>!people.some(b=>b.id===t.owner))
+  const selector=[['visual','卡片','M3 4H21V20H3Z M3 10H21 M10 10V20'],['compact','简洁','M3 6H7 M10 6H21 M3 12H7 M10 12H21 M3 18H7 M10 18H21'],['text','纯文字','M3 6H21 M3 12H16 M3 18H20']]
+  const toolbar=`<div class="work-title"><strong>${ui('运行中')} · ${owners.filter(b=>b.live).length}</strong><div class="display-modes" role="group" aria-label="${ui('显示')}">${selector.map(([id,label,path])=>`<button type="button" data-k="display-${id}" data-display="${id}" title="${ui(label)}" aria-label="${ui(label)}" aria-pressed="${(view.display||'visual')===id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg></button>`).join('')}</div></div>`
+  return `${toolbar}${!q.matrix || q.matrixPartial?'<p class="hint">' + ui('执行数据不完整，请核对 Orca。') + '</p>':''}
+    <div class="records team-rows">${owners.map(b=>b.html).join('')}</div>
+    ${section(ui('未匹配负责人'),unassigned.map(t=>execution(t,q,now)).join(''))}
+    ${!owners.length&&!unassigned.length?'<p class="hint">' + ui('暂无已读取的进程') + '</p>':''}
+    ${section(ui('线程已收尾 · 事项待验收'),q.board?.review.map(itemCard).join(''))}
+    ${partial?'<p class="hint">' + ui('部分事项未读取，收尾记录可能不全。') + '</p>':''}`
 }
 export function pending(q, now, {data}) {
   const {pending,partial} = data
-  return `<h2>需本人确认 · ${countLabel(pending.length,partial)}</h2>
-    ${partial ? '<p class="hint">事项读取不全，请核对 Orca 的 Needs you。</p>' : ''}
-    ${pending.length ? '<p class="hint">点击会恢复原对话标签。请按事项号答复，当前无法直达单条事项。</p>' : partial ? '' : '<p class="hint">暂无明确待批问题</p>'}
+  return `<h2>${ui('需本人确认')} · ${countLabel(pending.length,partial)}</h2>
+    ${partial ? '<p class="hint">' + ui('事项读取不全，请核对 Orca 的 Needs you。') + '</p>' : ''}
+    ${pending.length ? '<p class="hint">' + ui('点击会恢复原对话标签。请按事项号答复，当前无法直达单条事项。') + '</p>' : partial ? '' : '<p class="hint">' + ui('暂无明确待批问题') + '</p>'}
     <div class="records">${pending.map(itemCard).join('')}</div>
-    ${q.board?.unclear ? '<p class="hint">未列出缺少明确问题的记录，请在 Needs you 核对。</p>' : ''}`
+    ${q.board?.unclear ? '<p class="hint">' + ui('未列出缺少明确问题的记录，请在 Needs you 核对。') + '</p>' : ''}`
 }
 export function completed(q, now, {data}) {
   const {completed,incomplete} = data
-  return `<h2>已完成事项 · ${completed.length || (incomplete ? '—' : 0)}</h2>
-    <p class="hint">${incomplete ? '仅列已读取记录，每位负责人最多取最近变更的 30 项。完整历史请查 Orca。' : '按事项完成时间排序'}</p>
+  return `<h2>${ui('已完成事项')} · ${completed.length || (incomplete ? '—' : 0)}</h2>
+    <p class="hint">${incomplete ? ui('仅列已读取记录，每位负责人最多取最近变更的 30 项。完整历史请查 Orca。') : ui('按事项完成时间排序')}</p>
     <div class="records">${completed.map(itemCard).join('')}</div>`
 }

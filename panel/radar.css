@@ -1,0 +1,186 @@
+/* Keep the four tab targets and their hit areas stable at the smallest width. */
+.barra {border-bottom:1px solid var(--riga);gap:3px}
+.barra :is(#pin,#zoom,#aggiorna,#more-open){display:grid;place-items:center;min-width:28px;padding:4px;line-height:1}
+.barra svg {width:16px;height:16px;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#pin[aria-pressed=true] svg {fill:color-mix(in srgb,currentColor 25%,transparent)}
+#zoom[aria-pressed=true] svg {transform:rotate(180deg) scale(.82)}
+.app .viste {border:1px solid var(--riga);background:var(--pan);padding:3px;border-radius:12px;margin-block:6px}
+.app .viste button {min-height:27px;border-radius:8px;text-transform:none;font-weight:550}
+.app .viste button[aria-selected=true]{box-shadow:inset 0 0 0 1px var(--menta);color:var(--testo)}
+#tabellone:has(.meters){margin-inline:8px;padding:0}
+.meters {padding:5px 0;background:var(--pan);border:1px solid var(--riga);border-radius:8px;gap:0}
+.meters .tab-n {display:flex;align-items:center;justify-content:center;padding:0 2px;gap:4px}
+.meters .tab-n + .tab-n {border-left:1px solid var(--riga)}
+.meters b {font-size:14px}
+.meters .tab-n:before {content:'';width:5px;height:5px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c)}
+@container app (max-width:295px){
+ #tabellone:has(.meters){margin-inline:4px}
+ .meters .tab-n{gap:1px;font-size:10px}
+ .meters .tab-n:before{display:none}
+ .meters b {font-size:11px}
+ .app .viste button{font-size:11.5px;letter-spacing:0}
+ .person-card header p {font-size:11px}
+}
+@container app (max-width:202px){
+ .app .viste button{font-size:10.5px}
+ .meters .tab-n{display:grid;justify-items:center}
+}
+.age {white-space:nowrap;font-variant-numeric:tabular-nums}
+[data-tone=running]{--signal:var(--menta)}
+[data-tone=waiting]{--signal:var(--ambra)}
+[data-tone=fault]{--signal:var(--rosso)}
+[data-tone=idle],[data-tone=done]{--signal:var(--tenue)}
+.wires .waiting{stroke:var(--ambra)}
+.wires .fault{stroke:var(--rosso)}
+.wires :is(.waiting,.fault){opacity:.82}
+.org .unit[data-tone] small,.trace[data-tone]>span,.person-card header p,.record[data-tone]>.phase{color:var(--signal)}
+.org .unit[data-tone],html:not([data-display=text]) .record[data-tone] {border-color:color-mix(in srgb,var(--signal) 56%,var(--riga))}
+.org .unit:is([data-tone=idle],[data-tone=done]),.record[data-tone=done]{box-shadow:none}
+html:not([data-display=text]) .person-card>header:after,.org .owner[data-tone]:after {
+ content:'';position:absolute;right:6px;top:6px;display:block;width:5px;height:5px;border-radius:50%;background:var(--signal);
+}
+.org .compact .owner[data-tone]:after{width:4px;height:4px;top:2px;right:2px}
+.person-card>header{position:relative}
+html:not([data-display=text]) .person-card>header {padding-right:10px}
+html:not([data-display=text]) .person-card>header:after {right:0}
+html:not([data-display=text]) .person-card[data-tone=running]>header:after,.org .owner[data-tone=running]:after {
+ box-shadow:0 0 7px var(--signal);animation:breathe 2.8s ease-in-out infinite
+}
+@keyframes breathe {0%,100%{opacity:.78}50%{opacity:1;box-shadow:0 0 3px 1px var(--signal),0 0 10px 2px color-mix(in srgb,var(--signal) 54%,transparent)}}
+.fermo .app *:after {animation:none!important}
+@media(prefers-reduced-motion:reduce){.app *:after{animation:none!important}}
+html[data-theme=electric] {
+ --bg:#040910;--fondo:#040910;--pan:#091524;--riga:#22364c;--pan2:#0d1f30;
+ --menta:#86ceff;--wire-idle:#3a5874;--wire-run:#439fff;--wire-direct:#8bcaff;
+ --ambra:#ffcc75;--rosso:#ff9086;--tenue:#9eb4ce;--shine:#e5fbff;--glow:#49adff
+}
+[data-theme=electric] .barra {background:linear-gradient(110deg,#101d2e,#07111e)}
+[data-theme=electric] .app .viste {background:linear-gradient(#14243a,#0d1726);border-color:#2c405a}
+[data-theme=electric] .app .viste button[aria-selected=true] {background:linear-gradient(#234f7e,#153657);box-shadow:inset 0 0 0 1px #508dc8,inset 0 1px 7px #74bbff38,0 0 12px #3299ff33}
+[data-theme=electric] .org {
+  isolation:isolate;overflow:hidden;border-radius:12px;border-color:#18324a;
+  background:radial-gradient(ellipse at 50% 46%,#0a2542 0,transparent 64%),linear-gradient(#030910,#06101a);
+}
+[data-theme=electric] .org:before {
+  content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(circle at 15% 37%,#99d3ff88 .6px,transparent 1px) 0 0/67px 61px,
+    radial-gradient(circle at 72% 67%,#79bfff66 .8px,transparent 1.2px) 0 0/103px 87px,
+    radial-gradient(circle at 55% 26%,#86bfff45 .6px,transparent 1px) 0 0/43px 37px,
+    linear-gradient(90deg,transparent calc(50% - .5px),#528cbd29 50%,transparent calc(50% + .5px)),
+    linear-gradient(0deg,transparent calc(50% - .5px),#528cbd29 50%,transparent calc(50% + .5px));
+}
+[data-theme=electric] .radar {
+ position:absolute;z-index:-1;pointer-events:none;width:min(100%,530px);aspect-ratio:1;left:50%;top:49%;transform:translate(-50%,-50%);border-radius:50%;
+ background:repeating-radial-gradient(circle closest-side,#459bea38 0 1px,transparent 1.5px 19%),conic-gradient(from 42deg,transparent 312deg,#278be410 346deg,#50a6ff19 359deg,transparent);
+}
+[data-theme=electric] .radar:after {
+ content:'';position:absolute;inset:0;border-radius:50%;
+ background:repeating-conic-gradient(#68b4fa66 0 .32deg,transparent .32deg 2deg);
+ mask:radial-gradient(circle closest-side,transparent 49%,#000 49% 52%,transparent 52% 76%,#000 76% 77%,transparent 77%)
+}
+[data-theme=electric] .org .unit {
+ --signal:var(--tenue);--edge:color-mix(in srgb,var(--signal) 72%,transparent);
+ --corner:linear-gradient(var(--edge),var(--edge));border-radius:7px;
+ background:
+ var(--corner) top left/10px 1px,var(--corner) top left/1px 10px,
+ var(--corner) top right/10px 1px,var(--corner) top right/1px 10px,
+ var(--corner) bottom left/10px 1px,var(--corner) bottom left/1px 10px,
+ var(--corner) bottom right/10px 1px,var(--corner) bottom right/1px 10px,
+ linear-gradient(145deg,color-mix(in srgb,var(--signal) 12%,#0b1729),#091421f7);
+ background-repeat:no-repeat;box-shadow:inset 0 0 8px #71b2ff15;
+}
+[data-theme=electric] .org .unit[data-tone=waiting] {--signal:var(--ambra)}
+[data-theme=electric] .org .unit[data-tone=fault] {--signal:var(--rosso)}
+[data-theme=electric] .org .unit[data-tone=running],[data-theme=electric] .org .boss {--signal:#7bc7ff}
+[data-theme=electric] .org .unit[data-tone=running],[data-theme=electric]:not([data-display=text]) .person-card[data-tone=running] {
+ border-color:#55abff;box-shadow:0 0 12px #218aff45,inset 0 0 12px #1f88f530;
+}
+[data-theme=electric] .org .boss {border:1px solid #64baff;color:#e0f2ff;box-shadow:0 0 12px #248fff27,inset 0 0 16px #3187dd40}
+[data-theme=electric] .org .unit:hover {border-color:var(--signal);filter:brightness(1.13)}
+[data-theme=electric] .org .unit[aria-pressed=true] {outline-color:var(--signal)}
+[data-theme=electric] .wires .beam {stroke-width:2.1;filter:drop-shadow(0 0 2px #99deff) drop-shadow(0 0 4px #3990ff)}
+[data-theme=electric] #node-detail,[data-theme=electric]:not([data-display=text]) .record {background:linear-gradient(118deg,#102035e0,#08111cf5);border-radius:10px}
+[data-theme=electric] #node-detail {border-left:2px solid #699bcc}
+[data-theme=graphite] .app *:after {animation:none!important}
+.org .rank.jobs .process strong {font-size:max(10.5px,calc(var(--type) - 1px))}
+.org .rank.jobs .process small {font-size:max(10px,calc(var(--minor) - .5px))}
+.org .rank.compact .process:before {content:attr(data-short);font-size:10.5px}
+.org .rank.compact .process:after {display:block;content:attr(data-age);color:var(--signal);font-size:10px;white-space:nowrap}
+.org .rank.tiny .process:before {content:'#' attr(data-number)}
+.org .rank.micro .process:after{display:none}
+.project-index {display:none;margin:0 0 8px;padding:4px 6px;border:1px solid var(--riga);border-radius:8px;background:var(--pan);font-size:11px}
+main:has(.jobs.compact,.jobs .numbered) .project-index {display:grid}
+.project-index>div {display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:baseline;padding:3px 0}
+.project-index b {font-weight:500;overflow-wrap:anywhere}
+.project-index span {color:var(--signal);font-size:10.5px;white-space:nowrap}
+.record.person-card {font-size:12px;padding:10px;line-height:1.42}
+.person-card header strong {font-size:13px}
+.person-card header p {font-size:11.5px}
+.person-card .route {font-size:11.5px;min-height:25px}
+.person-card .person-links:empty {display:none}
+.person-card .work-field {display:grid;grid-template-columns:3.5em minmax(0,1fr);gap:5px;margin:5px 0;align-items:baseline}
+.work-field>span {color:var(--tenue);font-size:11px}
+.person-card .work-field h3 {margin:0;font-size:12px;color:var(--testo);font-weight:550}
+.work-field .thread {margin:0 0 6px;overflow-wrap:anywhere}
+.thread-link {max-width:100%;overflow-wrap:anywhere;line-height:1.45}
+.thread-link:hover {text-decoration:underline}
+.thread strong {color:var(--testo)}
+.thread p {font-size:11px;color:var(--tenue)}
+.person-card details {border-top:1px solid var(--riga);font-size:11px;color:var(--tenue)}
+html[data-display=compact] .person-card {padding:6px 8px}
+html[data-display=compact] .work-field {margin:2px 0;font-size:11.5px}
+html[data-display=text] .person-card {padding:6px 0}
+@container app (max-width:270px) {
+ .record.person-card{padding:8px;font-size:11.5px}
+ .person-card .work-field {grid-template-columns:2.6em minmax(0,1fr);gap:4px}
+ .person-card header p {font-size:11px}
+ .person-card .pfp {--lato:30px}
+ .person-card .work-field h3 {font-size:11.5px}
+}
+.person-card .work-field {grid-template-columns:40px minmax(0,1fr)}
+.person-card .work-field>span {white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+html[data-ui-locale=en] .person-card .work-field {grid-template-columns:42px minmax(0,1fr)}
+/* Regia's portrait, tag and dotted statistic rows, in the Work view only. */
+html[data-display=visual] .team-rows {counter-reset:people;gap:22px;margin-top:18px;align-items:start}
+html[data-display=visual] .team-rows .classic {
+  counter-increment:people;--signal:var(--tenue);
+  color:var(--testo2);background:linear-gradient(128deg,var(--pan2),var(--pan));border-radius:0;border:1.5px solid var(--signal);box-shadow:none;
+  padding:13px 11px 8px;font-family:var(--mono);font-size:12px;line-height:1.45
+}
+html[data-display=visual] .team-rows .classic[data-tone=running] {--signal:var(--menta);box-shadow:inset 0 0 0 1px var(--signal),var(--aura)}
+html[data-display=visual] .team-rows .classic[data-tone=waiting] {--signal:var(--ambra)}
+html[data-display=visual] .team-rows .classic[data-tone=fault] {--signal:var(--rosso)}
+.classic .tag {background:var(--signal);border-color:var(--signal);color:var(--bg);font:bold 10px/1.45 var(--mono);padding-inline:6px}
+.classic .tag:before {content:counter(people, decimal-leading-zero) ' '}
+.classic .bot-testa {flex-wrap:nowrap;align-items:flex-start;gap:9px;margin-bottom:10px;padding:0!important}
+.classic .bot-testa:after {display:none!important}
+.classic .bot-testa .pfp {--lato:48px;border:1.5px solid var(--signal);border-radius:0;box-shadow:var(--aura)}
+.classic .bot-testa .bot-riga {align-items:baseline;gap:3px 6px}
+.classic .bot-testa strong {font-size:14px}
+.classic .bot-testa .bot-riga p {font-size:11px;color:var(--signal);margin-left:auto;text-shadow:none}
+.classic .bot-riga .active-label:before {content:'▸ ';color:var(--signal)}
+.classic .bot-cosa {font-size:11px;color:var(--tenue);line-height:1.45;-webkit-line-clamp:2}
+.classic .person-links {gap:2px 8px}
+.classic .person-links .route {color:var(--menta);font-size:11px;min-height:22px}
+.classic .stat {border-top:1px dashed var(--riga);border-bottom:1px solid var(--riga);padding-block:9px;margin-bottom:9px;gap:3px;font-size:11px}
+.classic .stat .session .v,.classic .now-phase,.classic .thread p {color:var(--signal)}
+.classic .work-field {margin-block:10px;gap:8px}
+.classic .work-field h3 {font-size:12px;font-weight:400}
+.classic .now-phase {font-weight:600;margin-bottom:3px}
+.classic .jobs-count,.classic .item-line {margin-block:4px}
+.classic .thread {position:relative;padding-left:10px;margin-block:7px}
+.classic .thread:before {content:'›';position:absolute;left:0;color:var(--signal)}
+.classic .thread-link {text-align:left;width:100%;color:var(--testo);font-weight:600}
+.classic .etichetta {display:inline-block;vertical-align:top;padding:1px 5px;font-size:10px;margin-top:3px}
+@container app (max-width:275px){
+ html[data-display=visual] .team-rows .classic {padding:12px 8px 5px;font-size:11.5px}
+ .classic .bot-testa .pfp {--lato:35px}
+ .classic .bot-testa strong {font-size:12.5px}
+ .classic .bot-testa .bot-riga p {margin-left:0}
+ .classic .work-field {gap:4px}
+ .classic .thread {padding-left:7px}
+}
+/* The same project can have several concurrent threads. Keep its row number
+   next to the short project name even when both elapsed times are identical. */
+.org .rank.compact:not(.tiny) .process:before {content:attr(data-number) '·' attr(data-short);font-size:10px;letter-spacing:-.2px;white-space:nowrap}

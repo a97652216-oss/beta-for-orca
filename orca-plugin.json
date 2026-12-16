@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "regia-beta",
-  "name": "Beta · 组织与进程",
-  "version": "0.9.8-beta.3",
-  "description": "查看运行链路、待确认问题与完成记录，核对后可交给系统邮件撰写反馈。基于 Regia。",
+  "name": "Beta · 组织与进程 / Team Map",
+  "version": "0.9.8-beta.8",
+  "description": "查看运行链路、待确认问题与完成记录，核对后可交给系统邮件撰写反馈。基于 Regia。 Bilingual team map, tasks, decisions and reviewed mail drafts.",
   "author": {
     "name": "阿良Beta"
   },
@@ -28,7 +28,7 @@
     "commands": [
       {
         "id": "show",
-        "title": "Beta · 打开组织与进程",
+        "title": "Beta · 打开组织与进程 / Open Team Map",
         "when": "global"
       }
     ],
@@ -38,7 +38,7 @@
         "text": "Beta",
         "icon": "gauge",
         "tone": "neutral",
-        "tooltip": "打开 Beta · 组织与进程",
+        "tooltip": "打开 Beta · 组织与进程 / Open Team Map",
         "command": "show"
       }
     ],
@@ -59,8 +59,8 @@
     "settings": [
       {
         "key": "queueBot",
-        "title": "原队列负责人",
-        "description": "仅过滤原队列。看板统筹请在总览中选择，四入口仍读取全部负责人。",
+        "title": "原队列负责人 / Legacy queue owner",
+        "description": "Orca 应用内打开 Beta · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta，或命令面板搜索 Beta → 打开组织与进程。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–4 切页。此设置仅过滤原队列。 In Orca, use the shortcut, Beta status button or palette → Open Team Map. B/F/1–4 apply in the panel outside inputs and dialogs.",
         "type": "string",
         "default": "",
         "maxLength": 80,
@@ -68,14 +68,14 @@
       },
       {
         "key": "titleFormat",
-        "title": "从待办项标题读取优先级和项目",
+        "title": "从待办项标题读取优先级和项目 / Parse priorities",
         "description": "读取形如“🔴 项目 · 要做什么 · ⏰ 24/12 17:00”的标题：圆点是优先级（🔴 今天、🟠 三天内、🟡 本周、⚪ 随时），然后是项目，最后是可选的日期和时间（日/月 时:分）。其他标题按原样显示。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "laneOrder",
-        "title": "项目顺序",
+        "title": "项目顺序 / Project order",
         "description": "用逗号分隔的项目名，按你希望的泳道顺序排列。其他项目按字母顺序跟在后面。仅在由一个机器人持有队列时使用。",
         "type": "string",
         "default": "",
@@ -83,7 +83,7 @@
       },
       {
         "key": "animations",
-        "title": "动画",
+        "title": "动画 / Animation",
         "description": "“跟随系统”会在系统要求减少动态效果时停止动画。“关闭”则始终停止。",
         "type": "string",
         "default": "system",
@@ -98,14 +98,14 @@
       },
       {
         "key": "notifications",
-        "title": "保留旧版通知偏好",
+        "title": "保留旧版通知偏好 / Legacy notifications",
         "description": "此版本静默运行。阻塞原因随执行任务显示。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "refreshSeconds",
-        "title": "慢速刷新间隔（秒）",
+        "title": "慢速刷新间隔（秒） / Slow refresh interval (s)",
         "description": "队列、代理状态和消息每 4 秒重新读取一次。其他内容（待办项、工作线程、聊天、自动化）轮流读取，这个值就是一轮完整轮换所需的时间。范围 10 到 300。",
         "type": "integer",
         "default": 20,
@@ -114,7 +114,7 @@
       },
       {
         "key": "expectedBots",
-        "title": "尚未出现的机器人",
+        "title": "尚未出现的机器人 / Expected bots",
         "description": "用逗号分隔的名字，在 Orca 中出现同名机器人之前以虚线显示。",
         "type": "string",
         "default": "",
@@ -122,7 +122,7 @@
       },
       {
         "key": "stateFile",
-        "title": "状态文件（可选）",
+        "title": "状态文件（可选） / Optional state file",
         "description": "一个 JSON 状态文件的路径，用于补充每个代理的模型、思考强度、上下文、缓存和文件冲突信息。留空则关闭该数据源：不会查找也不会读取任何文件。",
         "type": "string",
         "default": "",
@@ -130,11 +130,18 @@
       },
       {
         "key": "orcaCli",
-        "title": "Orca CLI 可执行文件",
+        "title": "Orca CLI 可执行文件 / Orca CLI",
         "description": "留空则使用 Orca 自带的 CLI，其次在 PATH 中查找 `orca`。",
         "type": "string",
         "default": "",
         "maxLength": 400
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "show",
+        "key": "Mod+Alt+Shift+B",
+        "when": "global"
       }
     ]
   },

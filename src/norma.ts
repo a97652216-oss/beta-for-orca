@@ -1430,14 +1430,16 @@ export function componi(x: Ingressi): Quadro {
   const completo = EDIZIONE.completa?.(x, bot, ufficio)
   if (completo) ({ bot, progetti: ufficio } = completo)
   const agenti = ufficio.flatMap((p) => p.agenti)
+  // The frame bridge checks the raw object, including optional keys.
+  const fresh = cli && !x.cli.errore && !cli.parziale ? cli : null
   return {
     quando: x.adesso,
-    sourceTimes: cli?.sourceTimes,
-    pins: cli && !x.cli.errore && !cli.parziale ? cli.pins : undefined,
-    pinIssues: cli?.pinIssues,
-    board: cli && !x.cli.errore && !cli.parziale ? cli.board : undefined,
-    matrixPartial: cli?.matrixPartial,
-    matrix: cli && !x.cli.errore && !cli.parziale ? cli.matrix : undefined,
+    ...(cli?.sourceTimes && { sourceTimes: cli.sourceTimes }),
+    ...(fresh?.pins && { pins: fresh.pins }),
+    ...(cli?.pinIssues && { pinIssues: cli.pinIssues }),
+    ...(fresh?.board && { board: fresh.board }),
+    ...(cli?.matrixPartial !== undefined && { matrixPartial: cli.matrixPartial }),
+    ...(fresh?.matrix && { matrix: fresh.matrix }),
     ...(completo?.quadro ?? {}),
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),

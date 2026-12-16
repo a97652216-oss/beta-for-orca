@@ -1,21 +1,23 @@
 <!doctype html>
-<html lang="zh-CN">
+<html translate="no" lang="zh-CN" data-theme="electric">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Beta</title>
     <link rel="stylesheet" href="./regia.css" />
     <link rel="stylesheet" href="./beta.css" />
+    <link rel="stylesheet" href="./theme.css" />
+    <link rel="stylesheet" href="./radar.css" />
   </head>
   <body>
     <div class="app">
       <header class="testa">
         <div class="barra">
           <button id="toggle" aria-expanded="true" title="展开或收起 (B)"><b>β</b> Beta</button>
-          <button id="feedback">反馈</button>
-          <button id="pin" aria-pressed="true" title="固定面板，取消后移出自动收起">固定</button>
-          <button id="zoom" aria-pressed="false" title="放大或还原 (F)">放大</button>
-          <button class="aggiorna" id="aggiorna" type="button" title="立即重新读取所有数据源">刷新</button>
+          <button id="more-open" aria-label="更多" title="更多" aria-haspopup="dialog">•••</button>
+          <button id="pin" aria-label="固定" aria-pressed="true" title="固定面板，取消后移出自动收起"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4z M9 15l-6 6"/></svg></button>
+          <button id="zoom" aria-label="放大" aria-pressed="false" title="放大或还原 (F)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M16 4h5v5 M21 15v5h-5 M8 20H3v-5"/></svg></button>
+          <button class="aggiorna" id="aggiorna" aria-label="刷新" type="button" title="立即重新读取所有数据源"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.5 7 M20 4v6h-6"/></svg></button>
         </div>
         <nav class="viste" role="tablist" aria-label="视图" id="schede"></nav>
         <div class="tabellone" id="tabellone" role="group" aria-label="代理概览"></div>
@@ -26,6 +28,30 @@
       <div class="prova" id="prova"></div>
       <footer class="piede"><div class="scr"><b>#</b><span id="scr">加载中</span><i></i></div><span class="orol" id="orol"></span></footer>
     </div>
+    <dialog id="more" aria-label="更多">
+      <header><strong>更多</strong><button id="more-close">关闭</button></header>
+      <button id="lang-open" aria-haspopup="dialog">语言</button>
+      <button id="theme-open" aria-haspopup="dialog">主题</button>
+      <button id="feedback">反馈</button>
+      <details id="shortcut-help">
+        <summary>设置与快捷键</summary>
+        <strong>快捷启动与按键</strong>
+        <p>点击 Orca 底部状态栏的 Beta，或在命令面板搜索 Beta，选择「打开组织与进程」。</p>
+        <p>Orca 应用内打开 Beta（非系统全局）</p>
+        <p>Mac ⌘⌥⇧B</p>
+        <p>Windows Ctrl+Alt+Shift+B</p>
+        <p>仅在 Beta 面板内生效，输入文字、选择选项或打开弹窗时不触发。</p>
+        <p>B · 展开或收起面板</p>
+        <p>F · 放大或还原</p>
+        <p>1–4 · 总览、在做、待批、已完</p>
+      </details>
+      <p>连线样式</p>
+      <div class="effects" role="group" aria-label="连线样式">
+        <button data-effect="dash">虚线</button><button data-effect="flow">流光</button><button data-effect="electric">电流</button>
+      </div>
+    </dialog>
+    <dialog id="language" aria-label="语言"><header><b>语言</b><button>关闭</button></header><button data-lang="auto">跟随系统</button><button data-lang="zh">简体中文</button><button data-lang="en">English</button></dialog>
+    <script type="module" src="./theme.js"></script>
     <script type="module" src="./regia.js"></script>
     <script type="module" src="./beta.js"></script>
   </body>

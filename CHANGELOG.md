@@ -1,19 +1,23 @@
-# 0.9.8-beta.3
+# 0.9.8-beta.8
 
-同级保持单行，分档固定卡片尺寸，图内平移查看全部负责人和进程。
+在更多菜单和插件设置第一项说明快捷启动与面板按键。未添加全局快捷键。
 
-One row per tier with fixed card sizes and horizontal panning.
+Added quick launch and panel key instructions to More and the first plugin setting. No global shortcuts added.
 
-# 0.9.8-beta.2
+# 0.9.8-beta.7
 
-支持本机独立统筹选择、拖放排序、恢复自动、层级及放射中心切换。原队列筛选不再影响四入口的读取轮次。Boss 使用原创几何占位图。
+修复首帧和离线数据的 JSON 字段。状态灯和连线随当前任务变化，优先显示在跑的任务。
 
-Adds local display roles, drag ordering, keyboard controls and a radial view. All owners are queried for the board. The Boss placeholder is a new geometric icon.
+Valid JSON on first load and offline. Live status indicators and paths follow current work.
 
-# 0.9.8-beta.1
+# 0.9.8-beta.6
 
-- 独立的 Beta 插件，基于 Regia 中文分支 0.9.8。沿用原版头像读取、任务来源判断和四入口状态规则。
-- 增加组织与进程图、直派折线、运行链路、节点详情、面板快捷键、固定与自动收起。移除个人项目绑定。
-- 反馈支持文字、截图、邮件撰写和 MIME 草稿，发送需本人操作。
+面板支持跟随系统、简体中文、English。默认深黑电蓝，标题栏的更多菜单收纳语言、主题、反馈和线型。在做独立保留三段样式偏好。单行节点对截断标题和同名会话显示短编号。
 
-This release adds an independent plugin identity, live task graph, panel shortcuts and reviewed email drafts to the Chinese 0.9.8 fork. It ships without personal project bindings.
+The panel follows the host language or a saved choice of Simplified Chinese or English. The default theme uses electric blue on black. Open More for language, themes, feedback and paths. Work keeps its own display setting. Numbered labels distinguish identical or shortened names.
+
+# 0.9.8-beta.5
+
+保留单排组织架构。各排独立适宽，默认曜石黑配钛银冷白，另有四套主题。支持虚线、流光、电流和本机头像。四入口共用显示偏好，在做合并为负责人列表，刷新复查待批问题。升级保留原统筹和顺序。
+
+Single-row hierarchy with per-tier fitting, five palettes, three line styles and local portraits. Visual, compact and text preferences apply to all four views. In-progress work is grouped by owner and pending decisions are checked on refresh. The saved lead and order are preserved.

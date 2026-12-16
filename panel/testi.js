@@ -581,4 +581,7 @@ const TESTI = {
 
 /** 文案表，叠加 edizione.js 的词：只有那里点名的键会变。 */
 const sopra = (base, suoi) => (suoi === undefined ? base : typeof base === 'object' && base !== null && !Array.isArray(base) ? Object.fromEntries(Object.entries(base).map(([k, v]) => [k, sopra(v, suoi[k])])) : suoi)
-export const T = sopra(TESTI, EDIZIONE.testi)
+import {T as EN} from './testi-en.js'
+import {english} from './locale.js'
+const ZH=sopra(TESTI,EDIZIONE.testi)
+export const T=new Proxy(ZH,{get:(target,key)=>(english()?EN:target)[key]})

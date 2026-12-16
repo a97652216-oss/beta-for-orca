@@ -69,10 +69,30 @@ test('Layout uses stable identity, keeps a missing lead empty, and refuses ambig
   const people=[{id:'a',nome:'Lead'},{id:'b',nome:'Owner'},{id:'c',nome:'Third'}]
   const rows=[{senderId:'a',owner:'c'},{senderId:'b',owner:'c'}]
   assert.equal(arrange({},people,rows,{}).lead,null)
-  const chosen={lead:identity(people[1]),radial:true,center:'boss'}
+  const chosen={lead:identity(people[1])}
   assert.equal(arrange({},people,rows,chosen).lead?.id,'b')
   assert.equal(arrange({},[{id:'z',nome:'Owner'}],rows,chosen).lead,null)
   assert.equal(arrange({coda:{presente:true,bot:'Lead'}},people,rows,{}).lead?.id,'a')
   assert.equal(arrange({},people,rows.slice(1),{}).lead?.id,'b')
   assert.deepEqual(move(['a','b','c'],'a','c'),['b','c','a'])
+})
+
+import { pendingPrompts } from './board'
+import { tier } from '../panel/organization.js'
+import { clean } from '../panel/layout.js'
+test('All visible nodes fit after zoom and a removed view cannot change the selected owner',()=>{
+  for(const space of [154,165,188,212,270,346,400,500,810])for(let count=1;count<=9;count++){
+    const [width,,,,,,gap]=tier(space,count,463)
+    assert.ok(width*count+gap*(count-1)<=space)
+  }
+  const value=clean({obsolete:true,lead:'stable',order:['b','a'],effect:'electric'})
+  assert.deepEqual(value,{lead:'stable',order:['b','a'],effect:'electric'})
+})
+test('Recheck same event, unresolved subquestion, explicit reply, expiry and re-ask',()=>{
+ const ask={eventId:'v1',ask:{questions:[{prompt:'One?',answeredAt:4},{prompt:'Two?'}]}}
+ const check=(q:object)=>pendingPrompts({status:'needs_you',question:q},'',8)
+ assert.deepEqual(check(ask),['Two?'])
+ for(const state of [{answeredAt:5},{resolved:true},{status:'dismissed'},{expiresAt:7}])assert.deepEqual(check({...ask,...state}),[])
+ assert.deepEqual(check({eventId:'v2',text:'Try again?'}),['Try again?'])
+ assert.deepEqual(check({eventId:'v3',text:'Status update'}),[])
 })

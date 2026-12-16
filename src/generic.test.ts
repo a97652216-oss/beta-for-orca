@@ -1416,7 +1416,7 @@ test('a click on something of a server opens it on that server, or opens nothing
   const V = await import('../panel/viste.js')
   const bersaglio = V.chatDi(lui)
   assert.deepEqual(bersaglio, { percorso: f.casa, terminale: null, server: 'hub' })
-  assert.ok(V.panoramica(q, NOW, {}).includes('&quot;server&quot;:&quot;hub&quot;'))
+  assert.ok(V.doing(q, NOW, {}).includes('&quot;server&quot;:&quot;hub&quot;'))
   assert.deepEqual(await a.worker.request('regia.apri', bersaglio), { aperto: true, come: 'scheda' })
   assert.deepEqual(a.host.callsOf('workspace.open').at(-1), { workspaceId: 'sul-server' })
   // A target of this computer with the same path opens this computer's tab.
@@ -1646,8 +1646,8 @@ test('the sandbox, when it runs: a fenced room, a lock on who is inside, the cou
   assert.ok(mappa.includes('✓ md-render · 2 次拦截'))
   const lista = V.ufficio(q, NOW, { lista: true })
   assert.ok(lista.includes('<fieldset class="stanza recinto">') && lista.includes('left-pad-fork') && lista.includes('csv-tool') && lista.includes('md-render'))
-  // Sage's card in the Overview carries the lock and the button to its run.
-  const pan = V.panoramica(q, NOW, {})
+  // Sage's card in Doing carries the lock and the button to its run.
+  const pan = V.doing(q, NOW, {})
   const sage = pan.slice(pan.indexOf('data-bot="Sage"'), pan.indexOf('</article>', pan.indexOf('data-bot="Sage"')))
   assert.ok(sage.includes('class="lucch"') && sage.includes('class="in-sbx"'))
   // The run card: live while it runs, the log once it ended.
@@ -1779,7 +1779,7 @@ const DODICI = { item: `${ATLAS}:demo-12`, evento: 'ev-12', q: 0, o: 1 }
 /** The «Send choices to» menu set to a bot, as the plugin's storage keeps it. */
 const scelto = (b: { id: string; name: string }) => ({ 'scelte.bot': { id: b.id, nome: b.name } })
 
-test('the manifest adds nothing to what 0.8.4 contributed: same capabilities, execution, settings, commands, panels, events', async () => {
+test('the manifest keeps the previous access and binds the existing show command inside Orca', async () => {
   // The bot that receives choices is picked in the panel and kept in the plugin's storage, not in a setting:
   // a new setting would count as more access, and Orca would ask everyone to approve the update again.
   const { readFileSync } = await import('node:fs')
@@ -1787,7 +1787,9 @@ test('the manifest adds nothing to what 0.8.4 contributed: same capabilities, ex
   assert.equal(m.execution, 'trusted-worker')
   assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
   assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli'])
-  assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'events', 'panels', 'settings', 'statusBarItems'])
+  assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'events', 'keybindings', 'panels', 'settings', 'statusBarItems'])
+  assert.deepEqual(m.contributes.keybindings,[{command:'show',key:'Mod+Alt+Shift+B',when:'global'}])
+  assert.ok(m.contributes.commands.some((c:any)=>c.id==='show' && c.when===m.contributes.keybindings[0].when))
 })
 
 test('choices, no bot picked: a click sends nothing; the panel copies the answer and opens the chat', async () => {
@@ -1922,4 +1924,56 @@ test('a context window needs both numbers, above zero: otherwise it is missing, 
   const con = (contesto: unknown, finestra: unknown) => normaMotore({ aggiornato: NOW, progetti: [{ nome: 'x', agenti: [{ nome: 'a', contesto, finestra }] }] }, []).progetti[0].agenti[0]
   assert.deepEqual([con(500_000, 1_000_000), con(1, 3)].map((a) => a.contestoPct), [50, 33])
   for (const [c, f] of [[undefined, undefined], [500, undefined], [undefined, 500], [0, 500], [500, 0], [-1, 500], ['500', 1000], [null, null], [500, 'x']]) assert.equal(con(c, f).contestoPct, null, JSON.stringify([c, f]))
+})
+
+test('cold start: raw first preview, full, refresh and offline replies are strict JSON', async () => {
+  const f = finte()
+  const handlers = new Map<string, (arg?: unknown) => Promise<any>>()
+  const frames: Promise<any>[] = []
+  const noop = () => {}
+  const api = {
+    commands: { register: noop }, events: { on: noop }, settings: { get: async () => undefined },
+    storage: { get: async () => null, set: noop }, log: noop,
+    host: { call: async (name: string) => name === 'workspace.list' ? { workspaces: [] } : { ok: true } },
+    panels: {
+      handle: (name: string, fn: (arg?: unknown) => Promise<any>) => handlers.set(name, fn),
+      post: (name: string) => {
+        // Capture the raw handler result synchronously at publication, before
+        // any bridge serialization could silently strip an undefined key.
+        if (name === 'regia.cambiato') frames.push(handlers.get('regia.quadro')!())
+      }
+    }
+  }
+  const check = (x: unknown, path = '$'): void => {
+    if (x === null || typeof x === 'string' || typeof x === 'boolean' || Number.isFinite(x)) return
+    assert.equal(typeof x, 'object', path)
+    if (Array.isArray(x)) {
+      for (let i = 0; i < x.length; i++) check(x[i], path + '[' + i + ']')
+    } else {
+      assert.ok([Object.prototype, null].includes(Object.getPrototypeOf(x)), path)
+      for (const [k, v] of Object.entries(x as object)) check(v, path + '.' + k)
+    }
+  }
+  avvia(api as unknown as Parameters<typeof avvia>[0], f.dip)
+  try {
+    const first = await handlers.get('regia.quadro')!()
+    const [early, complete] = await Promise.all(frames)
+    assert.equal(early.preview, true)
+    assert.equal(complete.preview, undefined)
+    check(early)
+    check(first)
+    check(complete)
+    assert.equal(early.invioScelte, null)
+    assert.deepEqual(early.scelte, {})
+    assert.equal(early.quando, complete.quando)
+    check(await handlers.get('regia.aggiorna')!())
+    for (const value of await Promise.all(frames)) check(value)
+    for (const name of ['regia.foto','regia.registro','regia.apri','regia.scelta','regia.botScelte','regia.server']) {
+      const handler = handlers.get(name)
+      if (handler) check(await handler({}), name)
+    }
+    check(quadro({}, { cli: { parte: null, quando: null, errore: 'offline' } }))
+    check(quadro())
+    assert.equal(f.invii.length, 0)
+  } finally { deactivate() }
 })

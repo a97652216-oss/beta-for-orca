@@ -1,3 +1,5 @@
+import {t as ui, errorText, initLanguage} from './locale.js'
+import {loadPortrait} from './portrait.js'
 import {installLayout,key as layoutKey,clean} from './layout.js'
 import { wireGraph } from './organization.js'
 import { roster } from './matrix.js'
@@ -95,7 +97,9 @@ function metti(el, html, chiave) {
   // e il fuoco della tastiera, ritrovati per chiave.
   const scorsi = [...el.querySelectorAll('[data-scorre]')].map((r) => [r.dataset.scorre, r.scrollTop])
   const fuoco = el.contains(document.activeElement) ? document.activeElement.dataset.k : ''
+  const expanded=new Set([...el.querySelectorAll('details[data-owner-detail][open]')].map(n=>n.dataset.ownerDetail))
   el.innerHTML = html
+  for (const n of el.querySelectorAll('details[data-owner-detail]')) if(expanded.has(n.dataset.ownerDetail))n.open=true
   for (const [nome, alto] of scorsi) for (const r of el.querySelectorAll('[data-scorre]')) if (r.dataset.scorre === nome) r.scrollTop = alto
   if (fuoco) [...el.querySelectorAll('[data-k]')].find((x) => x.dataset.k === fuoco && x.getClientRects().length)?.focus({ preventScroll: true })
   if (chiave === 'vista') nascondiFumetto()
@@ -161,7 +165,8 @@ document.addEventListener('error', (evento) => {
 function disegna() {
   if (!quadro) return
   const ora = Date.now()
-  const schede = V.navigation
+  document.documentElement.dataset.display=vista==='doing'?scelte.display:'visual'
+  const schede = V.navigation.map(([id,name])=>[id,ui(name)])
   const data = V.tasks(quadro)
   const current = schede.some(([id]) => id === vista) ? vista : 'panoramica'
   stato(ora)
@@ -172,7 +177,7 @@ function disegna() {
       .join(''),
     'schede'
   )
-  metti($('scr'), !completo && quadro.preview ? '正在补充事项和消息…' : V.piede(ricevuto), 'piede')
+  metti($('scr'), !completo && quadro.preview ? ui('正在补充事项和消息…') : V.piede(ricevuto), 'piede')
   metti($('tabellone'), vista === 'panoramica' ? V.summary(quadro,data) : vista !== 'ufficio' ? '' : V.tabellone(senzaGuaste(quadro), { vista, stato: scelte.stato, fornitore: scelte.fornitore, aperto: tab.sopra || tab.fisso, prova: scelte.prova }), 'tabellone')
   for (const el of $('tabellone').querySelectorAll('[data-conta]')) {
     const prima = contiPrima.get(el.dataset.conta)
@@ -306,7 +311,8 @@ async function carica(nome = 'regia.quadro') {
     erroreLettura = ''
     // Missing workspace data is a failed read. An empty array is a valid update.
     if (!next.matrix && quadro?.matrix) {
-      stato(Date.now())
+      quadro={...quadro,matrixPartial:true,board:next.board}
+      disegna()
       return
     }
     scelte.ordineBot = V.ordineBot(next, scelte.ordineBot)
@@ -352,8 +358,8 @@ function vai(dove) {
     cima.focus({ preventScroll: true })
     return true
   }
-  if (vista !== 'panoramica') {
-    vista = 'panoramica'
+  if (vista !== 'doing') {
+    vista = 'doing'
     disegna()
   }
   const nome = dove.startsWith('bot:') ? dove.slice(4) : ''
@@ -378,7 +384,7 @@ async function apriInOrca(d) {
   if (esito.aperto) return
   // Orca non lo trova: se l'elemento ha un ripiego (la scheda del bot qui nel pannello) si va lì.
   if (d.ripiego && vai(d.ripiego)) avviso(T.pannello.openChatFallback)
-  else avviso(esito.motivo || T.pannello.cannotOpen)
+  else avviso(errorText(esito.motivo) || T.pannello.cannotOpen)
 }
 
 /**
@@ -454,7 +460,7 @@ async function scegli(d) {
     return copiaEApri(d, voce, q, o, chiave)
   }
   const stato = ['inviata', 'cambiata', 'errore'].includes(esito?.stato) ? esito.stato : 'errore'
-  scelte.esiti = { ...scelte.esiti, [chiave]: { o: stato === 'inviata' && Number.isInteger(esito.o) ? esito.o : o, stato, quando: esito?.quando, motivo: typeof esito?.motivo === 'string' ? esito.motivo : undefined } }
+  scelte.esiti = { ...scelte.esiti, [chiave]: { o: stato === 'inviata' && Number.isInteger(esito.o) ? esito.o : o, stato, quando: esito?.quando, motivo: typeof esito?.motivo === 'string' ? errorText(esito.motivo) : undefined } }
   disegna()
   // Una domanda cambiata: si rilegge subito la coda, così la carta mostra quella nuova.
   if (stato === 'cambiata') void carica('regia.aggiorna')
@@ -488,7 +494,11 @@ document.addEventListener('click', async (evento) => {
   if (!el) return
   const d = el.dataset
   nascondiFumetto()
-  if (d.node) {
+  if (d.display) {
+    displayMode(d.display)
+    disegna()
+    try {await api.storage.set('beta.display.v1',scelte.display)} catch {avviso(ui('当前显示偏好未能保存。'))}
+  } else if (d.node) {
     scelte.node = d.node
     disegna()
     document.getElementById('node-detail')?.scrollIntoView({block:'nearest'})
@@ -500,7 +510,7 @@ document.addEventListener('click', async (evento) => {
       const url = new URL(d.link)
       if (url.protocol === 'https:' && (await api.shell?.openExternal(url.href))?.opened) return
     } catch {}
-    avviso('未打开链接，请从 Orca 原事项查看交付。')
+    avviso(ui('未打开链接，请从 Orca 原事项查看交付。'))
   } else if ('scelta' in d) {
     await scegli(d)
   } else if ('tab' in d) {
@@ -590,7 +600,7 @@ document.addEventListener('change', async (evento) => {
     r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
   }
   if (r && 'invioScelte' in r) quadro = { ...quadro, invioScelte: r.invioScelte }
-  else avviso(T.coda.menuFailed(r?.errore || T.pannello.errorWord))
+  else avviso(T.coda.menuFailed(errorText(r?.errore) || T.pannello.errorWord))
   // Il menu si ridisegna sempre: col bot nuovo, o con quello di prima se non è cambiato.
   ultimo.vista = ''
   disegna()
@@ -618,7 +628,7 @@ document.addEventListener('change', async (evento) => {
   if (r && 'serverScelto' in r) {
     const { serverScelto: _, ...senza } = quadro
     quadro = r.serverScelto ? { ...senza, serverScelto: r.serverScelto } : senza
-  } else avviso(T.server.failed(r?.errore || T.pannello.errorWord))
+  } else avviso(T.server.failed(errorText(r?.errore) || T.pannello.errorWord))
   // Il menu si ridisegna sempre: con la scelta nuova, o con quella di prima se non è cambiata.
   ultimo.vista = ''
   disegna()
@@ -722,6 +732,13 @@ let tic = 0
 }
 
 try {scelte.layout=clean(await api.storage?.get(layoutKey))} catch {scelte.layout=clean()}
+function displayMode(mode) {
+  scelte.display=['text','compact'].includes(mode)?mode:'visual'
+
+}
+try {displayMode(await api.storage.get('beta.display.v1'))} catch {displayMode('visual')}
+await initLanguage(disegna)
+scelte.portrait=await loadPortrait(api.storage)
 installLayout(api,scelte,disegna)
 
 // Le corsie richiuse l'ultima volta.

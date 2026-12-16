@@ -1,3 +1,4 @@
+import {t as ui, bindLabels} from './locale.js'
 import {address,compose,formats,mime} from './draft.js'
 
 const $ = id => document.getElementById(id)
@@ -6,7 +7,7 @@ modal.id='report'
 modal.setAttribute('aria-labelledby','report-title')
 modal.innerHTML=`
   <header><b id="report-title">反馈给阿良Beta</b><button id="dismiss">关闭</button></header>
-  <small>收件人 · ${address}</small>
+  <small><span>收件人 ·</span> ${address}</small>
   <section id="edit">
     <label>类型<select id="category"><option>问题</option><option>建议</option><option>功能请求</option></select></label>
     <label>标题<input id="subject" maxlength="60" placeholder="选填"></label>
@@ -22,8 +23,13 @@ modal.innerHTML=`
   <button id="check">核对反馈</button>
   <small>请先遮盖隐私。仅在你确认后交给邮件客户端或另存草稿，仍需手动发送。没有收件回执。</small>`
 document.body.append(modal)
+bindLabels(modal)
 const api=globalThis.orca
 let timer, pinned=true, zoom=false, files=[], draft, reading=false
+document.addEventListener('beta-language',()=>{
+  $('zoom').setAttribute('aria-label',ui(zoom?'还原':'放大'))
+  $('pin').setAttribute('aria-label',ui(pinned?'固定':'自动'))
+})
 function show(open) {
   clearTimeout(timer)
   document.body.classList.toggle('folded',!open)
@@ -32,14 +38,14 @@ function show(open) {
 function enlarge() {
   show(true)
   document.body.classList.toggle('zoomed',zoom=!zoom)
-  $('zoom').textContent=zoom?'还原':'放大'
+  $('zoom').setAttribute('aria-label',ui(zoom?'还原':'放大'))
   $('zoom').setAttribute('aria-pressed',String(zoom))
 }
 const editing = el => el?.isContentEditable || el?.closest('input,textarea,select,[role=textbox],[role=combobox],[contenteditable]:not([contenteditable=false])')
 $('pin').onclick=()=>{
   pinned=!pinned
   $('pin').setAttribute('aria-pressed',String(pinned))
-  $('pin').textContent=pinned?'固定':'自动'
+  $('pin').setAttribute('aria-label',ui(pinned?'固定':'自动'))
   show(true)
 }
 $('toggle').onclick=()=>show(document.body.classList.contains('folded'))
@@ -81,16 +87,16 @@ document.addEventListener('contextmenu',ev=>{
   report((card.querySelector('h3,strong')||card).textContent.trim().slice(0,120))
 })
 $('dismiss').onclick=()=>modal.close()
-const note = text => { $('notice').textContent=text }
+const note = text => { $('notice').textContent=ui(text) }
 function preview() {
   $('images').replaceChildren(...files.map((f,i)=>{
     const figure=document.createElement('figure'),img=new Image()
     img.src=f.url
-    img.alt='截图 '+(i+1)
+    img.alt=ui('截图')+' '+(i+1)
     figure.append(img)
     if (!draft) {
       const remove=document.createElement('button')
-      remove.textContent='移除 '+(i+1)
+      remove.textContent=ui('移除')+' '+(i+1)
       remove.onclick=()=>{ files.splice(i,1);preview() }
       figure.append(remove)
     }
@@ -146,8 +152,8 @@ $('check').onclick=()=>{
   const title=$('subject').value.trim(),body=$('body').value.trim()
   if (!title && !body && !files.length) return note('请填写文字或添加截图。')
   const subject='[Beta · '+$('category').value+'] '+title
-  const source=$('include').checked?'\n\n任务标题 · '+$('context').querySelector('span').textContent:''
-  mode({subject,body:(body||title||'请查看截图。')+source,files:[...files]})
+  const source=$('include').checked?'\n\n'+ui('任务标题')+' · '+$('context').querySelector('span').textContent:''
+  mode({subject,body:(body||title||ui('请查看截图。'))+source,files:[...files]})
 }
 $('back').onclick=()=>mode(null)
 let busy=false
