@@ -47,7 +47,6 @@ html[data-theme=electric] .viste [aria-selected=true],html[data-theme=electric] 
 .work-title .display-modes {padding:2px;gap:2px;background:var(--pan2);border-radius:9px;border:1px solid var(--riga);flex:none}
 .work-title .display-modes button {display:grid;place-items:center;width:29px;height:26px;padding:0;border-radius:6px}
 .work-title [aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--menta)}
-.rank:not(.compact) .process.numbered:before {content:'#' attr(data-number);position:absolute;top:-9px;left:3px;background:var(--pan2);color:var(--testo);border:1px solid var(--riga);border-radius:5px;padding:1px 3px;font:10px var(--mono);line-height:12px}
 html[data-ui-locale=en] .unit small {letter-spacing:0}
 html[data-ui-locale=en] #layout-open {font-size:12px}
 html[data-ui-locale=en] .angles {letter-spacing:0}

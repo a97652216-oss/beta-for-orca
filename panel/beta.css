@@ -153,13 +153,11 @@ main {padding:12px;scroll-padding:155px 0 48px}
 .org .short .process .running {display:none}
 .org .compact .unit {padding:2px 1px}
 .org .compact .owner small,.org .compact .group small,.org .compact .process strong,.org .compact .process small,.org .tiny .owner span:not(.pfp) {display:none}
-.org .compact .process:before {content:'#' attr(data-number);font-size:11px;font-weight:600}
 .org .compact .owner.live:after {content:'';width:5px;height:5px;border-radius:50%;background:var(--menta)}
-.org .compact .process:after {content:attr(data-phase);font-size:10.5px;color:var(--tenue);line-height:1.15;white-space:nowrap}
+.org .compact .process:after {font-size:10.5px;color:var(--tenue);line-height:1.15;white-space:nowrap}
 .org .compact .process.live:after {color:var(--menta)}
 .org .compact .process.live.direct:after {color:var(--direct)}
 .org .micro .process:after {display:none}
-.org .micro .process:before {content:attr(data-number)}
 .org .tiny .process {padding:0}
 .org .tiny .process:before {font-size:10px}
 .org .tiny .process:after {font-size:10px}

@@ -1,3 +1,9 @@
+# 0.9.8-beta.9
+
+组织图只列真实项目，按项目归并线程。移除项目序号与排序前缀。聊天会话保留在「在做」。
+
+The map groups threads by project, without numbering or ordering prefixes. Bot chats remain in Work.
+
 # 0.9.8-beta.8
 
 在更多菜单和插件设置第一项说明快捷启动与面板按键。未添加全局快捷键。

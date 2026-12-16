@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "regia-beta",
   "name": "Beta · 组织与进程 / Team Map",
-  "version": "0.9.8-beta.8",
+  "version": "0.9.8-beta.9",
   "description": "查看运行链路、待确认问题与完成记录，核对后可交给系统邮件撰写反馈。基于 Regia。 Bilingual team map, tasks, decisions and reviewed mail drafts.",
   "author": {
     "name": "阿良Beta"

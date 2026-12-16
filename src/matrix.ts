@@ -69,6 +69,12 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
   for (const w of raw.schede) {
     if (w.isArchived || w.repo === 'Bots' || (w._server && !raw.server?.some(s => s.via === w._server && s.letto && s.ok))) continue
     const server = w._server || ''
+    // Only a repository name identifies a project. Work can still use the
+    // display/chat name as its fallback label without creating a graph node.
+    const repo = safeTitle(w.repo)
+    const repoId = text(w.repoId)
+    const projectId = repoId || text(w.worktreeId)
+    const projectKey = repo && projectId ? JSON.stringify([server, w.hostId || 'local', repoId ? 'repo' : 'workspace', projectId]) : ''
     const members = bots.filter(b => !b.inPausa && !b.server?.vecchio && (b.server ? b.server.via : '') === server)
     const pin = !server && pins.find(p => p.repoId === w.repoId && p.target.workspace === w.worktreeId)
     const owners = members.filter(b => w.worktreeId && raw.perBot[b.id]?.lavori?.workspaces?.some((s: Raw) => s.id === w.worktreeId))
@@ -91,7 +97,7 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
       const member = match?.b ?? (pin ? members.find(b => b.id === pin.owner) : owner)
       const linked = member && dispatch ? one<Raw>((raw.perBot[member.id]?.item?.items ?? []).filter((i: Raw) =>
         i.links?.some((l: Raw) => l.kind === 'dispatch' && (l.latest || l.ref) === dispatch))) : undefined
-      const project = safeTitle(w.repo) || safeTitle(w.displayName) || safeTitle(g.conversationName) || text(g.agentType)
+      const project = repo || safeTitle(w.displayName) || safeTitle(g.conversationName) || text(g.agentType)
       const title = [match?.i.title, g.taskTitle, linked?.title, state === 'working' ? g.programStatus?.message : '', g.conversationName]
         .map(safeTitle).find(t => t && ![project, w.displayName, w.branch, String(w.branch).replace(/^refs\/heads\//, '')].includes(t))
       const workspace = text(w.worktreeId) || text(w.path)
@@ -108,6 +114,7 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
       const terminal = text(g.address) || (g.orcaSessionId ? 'orca_session_id:' + g.orcaSessionId : null)
       tasks.set(key, {
         started: started || null, executor: safeTitle(g.agentType), senderId: by?.id || '',
+        ...(projectKey ? { projectKey } : {}),
         key, project, owner: member?.id ?? '', sender: sender || '', state, updated,
         action: title ? (home ? title.split(home).join('~') : title).slice(0, 160) : '未提供任务标题',
         reason: ['permission','blocked','waiting'].includes(state) ? safeTitle(g.programStatus?.message) || reason : '',

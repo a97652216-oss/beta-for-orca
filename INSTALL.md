@@ -50,11 +50,11 @@ A trusted worker runs Node code with your OS account's access. Its six host gran
 
 Right-click a task or choose Report from •••. Review the recipient, text and images before handing off. The only feedback destination is a97652216@gmail.com. Text uses mailto. On macOS the worker can request a compose window via osascript and NSSharingService. Export .eml with MIME attachments when unavailable. Inspect screenshots and metadata for sensitive data. Send manually in your mail client. No automatic sending or delivery confirmation.
 
-## 0.9.8-beta.8
+## 0.9.8-beta.9
 
-层级视图按 Boss、统筹、负责人、进程排列。每层固定一排。每层按可用宽度选卡片尺寸。空间不足会显示编号和状态，超过七条进程按归属汇总。节点文字单行显示，过长时省略。点击卡片读取完整姓名与关联任务，原队列的筛选不会改变看板成员。按「调整布局」可用 Tab 和 Enter 指定统筹与排序。
+层级视图按 Boss、统筹、负责人、项目排列。每层固定一排。每层按可用宽度选卡片尺寸。底部按项目归并线程，省略项目前缀。选择项目可查看全部相关线程，聊天会话保留在「在做」。节点文字单行显示，过长时省略。点击卡片读取完整姓名与关联任务，原队列的筛选不会改变看板成员。按「调整布局」可用 Tab 和 Enter 指定统筹与排序。
 
-Hierarchy view keeps one row per level. Each tier fits the available width independently. Compact process nodes display a number and state. More than seven processes are grouped by owner. Select any card for details. Use Tab and Enter in the layout dialog to select a lead and reorder members.
+Hierarchy view keeps one row per level. Each tier fits the available width independently. Project cards group threads by repository and omit ordering prefixes. Bot conversations stay in Work. Select any card for details. Use Tab and Enter in the layout dialog to select a lead and reorder members.
 
 右上角 ••• 可选「语言」→ 跟随系统、简体中文或 English。仅在「在做」的运行数量旁选择卡片、简洁、纯文字，本机记住偏好。「在做」先列正在运行的负责人和子任务，可展开角色与线程。待批按同一问题事件复查，只有打开对话不会消除记录。读取不完整时请回 Orca 确认。
 

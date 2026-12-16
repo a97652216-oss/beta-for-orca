@@ -8,6 +8,21 @@ export function tone(rows,decision=false) {
   if (decision || rows.some(t=>['waiting','permission'].includes(t.state))) return 'waiting'
   return 'idle'
 }
+export function shortProject(name) {
+  return name.trim().replace(/^\d{2}[-–—]\d{2}(?:\s*[·:：、_-]\s*|\s+|(?=\p{L}))/u,'').trim() || name.trim()
+}
+
+// Chat sessions have no project key. Equal labels do not imply equal identity.
+export function projectGroups(rows) {
+  const groups=new Map()
+  for(const row of rows) {
+    if(!row.projectKey || !row.project?.trim()) continue
+    if(!groups.has(row.projectKey)) groups.set(row.projectKey,[])
+    groups.get(row.projectKey).push(row)
+  }
+  return groups
+}
+
 export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durata,boss}) {
   const lookup = id => people.find(p => p.id === id)
   const selected=view.node, layout=clean(view.layout)
@@ -18,7 +33,7 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
   const facts = new Map()
   const idOf = b => 'person-' + b.id
   function node(id, cls, label, content, related, extra='') {
-    facts.set(id,{label,related})
+    facts.set(id,{label,related:related.filter(t=>t.projectKey)})
     return `<button type="button" class="unit ${cls}" data-node="${e(id)}" data-k="${e(id)}" aria-controls="node-detail" ${extra}>${content}</button>`
   }
   const top = node('boss','boss',ui('Boss · 直派'),`<img alt="" src="${e(view.portrait||boss)}"><strong>Boss</strong>`, rows.filter(t => !t.senderId && t.sender === 'Boss'))
@@ -44,52 +59,48 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
   const rank=cards.join('')+overflow
   const reserve=extra.map(b=>`<span hidden data-reserve data-node="${e(idOf(b))}" data-person="${e(identity(b))}" data-full="${e(b.nome)}"></span>`).join('')
   const position=id=>owners.findIndex(b=>b.id===id)
-  // Keep separate jobs while they fit. For large lists aggregate by actual
-  // owner. The expanded list still contains every individual source and task.
-  const groupOf=b=>!b?'unknown':extra.includes(b)?'others':idOf(b)
-  const groups=new Map()
-  for (const t of [...rows].sort((a,b)=>position(a.owner)-position(b.owner))) {
-    const key=rows.length>7?'group-'+groupOf(lookup(t.owner)):'task-'+t.key
-    if (!groups.has(key)) groups.set(key,[])
-    groups.get(key).push(t)
-  }
-  const projectName=t=>t.project==='机器人对话'?ui(t.project):t.project||taskTitle(t.action)||ui('进程')
+  const groupOf=b=>!b?'':extra.includes(b)?'others':idOf(b)
+  const groups=projectGroups([...(q.matrix || [])].sort((a,b)=>position(a.owner)-position(b.owner)))
   const clock=t=>!(t.started>0&&t.started<=now)?'—':elapsed(t).replace('分钟','分').replace('小时','时').replace(/\s/g,'')
   const indexRows=[]
-  const jobs=[...groups].map(([key,list],i)=>{
-    const t=list[0], owner=lookup(t.owner), id=groupOf(owner)
-    const senders=new Map()
-    for (const row of list.filter(direct)) {
-      const sender=row.senderId?groupOf(lookup(row.senderId)):'boss'
-      if(sender!==id) senders.set(sender,senders.get(sender)||row.state==='working')
+  const jobs=[...groups].map(([projectKey,list])=>{
+    const key='project-'+projectKey
+    const project=shortProject(list[0].project)
+    const ownersById=new Map(),senders=new Map()
+    for (const row of list) {
+      const owner=groupOf(lookup(row.owner))
+      const working=row.state==='working'
+      if(owner) ownersById.set(owner,ownersById.get(owner)||(working&&!direct(row)))
+      if(direct(row)) {
+        const sender=row.senderId?groupOf(lookup(row.senderId)):'boss'
+        if(sender!==owner) senders.set(sender,senders.get(sender)||working)
+      }
+      indexRows.push(`<button type="button" data-node="${e(key)}" data-tone="${tone([row])}" title="${e(row.action)}"><b>${e(project)}</b><span>${e(ui(states[row.state]))} · ${clock(row)}</span></button>`)
     }
-    const from=senders.keys().next().value || ''
-    const name=list.length>1?(id==='others'?ui('其他负责人'):owner?.nome||ui('归属未知'))+' · '+list.length+(english()?' tasks':' 项'):t.action && t.action!=='未提供任务标题'?taskTitle(t.action):t.project
-    const project=list.length>1?name:projectName(t)
-    const short=Array.from(project.replace(/^\d+[-. ]+\d*\s*/,'')||project).slice(0,2).join('')
-    for(const job of list) indexRows.push(`<div data-tone="${tone([job])}"><span>#${i+1}</span><b>${e(projectName(job))}</b><span>${e(ui(states[job.state]))} · ${clock(job)}</span></div>`)
-    const active=list.some(row=>row.state==='working')
-    const run=list.some(row=>row.state==='working'&&!direct(row))
-    const description=list.length>1?list.length+(english()?' tasks · ':' 项 · ')+list.filter(r=>r.state==='working').length+(english()?' running':' 运行'):
-      active?(from?(english()?'Dir ':'直派'):'<span class="running">'+(english()?'Run ':'运行')+'</span>')+elapsed(t).replace('分钟','分').replace('小时','时').replace(/\s/g,''):e(ui(states[t.state])||ui('未知'))
-    return node(key,'process'+(active?' live':'')+(from?' direct':''),'#'+(i+1)+' · '+(list.length>1?name:t.project||ui('进程')),
-      `<strong>${e(project)}</strong><small>${description}</small>`,list,
-      `data-tone="${tone(list)}" data-project="${e(project)}" data-short="${e(short)}" data-age="${list.length>1?"×"+list.length:clock(t)}" title="${e(name)}" aria-label="${e([name,owner?.nome,list.length===1?ui(states[t.state]):'',list.length===1?elapsed(t):''].filter(Boolean).join(' · '))}" data-phase="${active?(from?(english()?'Dir':'直派'):ui('运行')):e(({waiting:ui('等待'),permission:ui('授权')})[t.state]||ui(states[t.state])||ui('未知'))}" data-number="${i+1}" data-size="${list.length}" data-owner="${id==='unknown'?'':e(id)}" data-from="${e(from)}" data-senders="${e(JSON.stringify([...senders]))}" data-run="${run}"`)
+    const main=list.find(t=>t.state==='working')||list.find(t=>tone([t])==='fault')||list[0]
+    const active=main.state==='working'
+    const status=ui(states[main.state])||ui('未知')
+    const age=list.length>1?list.filter(row=>row.state===main.state).length+'/'+list.length:clock(main)
+    const description=active?(english()?'Run':'运行'):status
+    const label=[project,...list.map(t=>[lookup(t.owner)?.nome,t.action,ui(states[t.state]),elapsed(t)].filter(Boolean).join(' · '))].join(' — ')
+    return node(key,'process'+(active?' live':'')+(senders.size?' direct':''),project,
+      `<strong>${e(project)}</strong><small><span class="running">${e(description)} </span>${age}</small>`,list,
+      `data-tone="${tone(list)}" data-project="${e(project)}" data-short="${e(Array.from(project).slice(0,2).join(''))}" data-age="${age}" title="${e(label)}" aria-label="${e(label)}" data-size="${list.length}" data-owners="${e(JSON.stringify([...ownersById]))}" data-senders="${e(JSON.stringify([...senders]))}"`)
   }).join('')
   const current = facts.has(selected) ? selected : lead ? idOf(lead) : groups.keys().next().value || 'lead'
   const {label,related} = facts.get(current)
   const detail = related.map(t => {
     const who = lookup(t.owner)?.nome || ui('归属未知')
-    const target = [who,t.executor,projectName(t)].filter(Boolean).join(' · ')
+    const target = [who,t.executor,shortProject(t.project)].filter(Boolean).join(' · ')
     return `<div class="trace" data-tone="${tone([t])}"><small>${e(source(t))} → ${e(target)}</small><strong>${e(taskTitle(t.action))}</strong><span>${e(ui(states[t.state]))} · ${elapsed(t)}${t.reason?' · '+e(taskReason(t.reason)):''}</span></div>`
-  }).join('') || (current==='lead' ? ui('点击选择统筹，或拖动一位负责人到这里。') : ui('暂无关联的在做进程'))
+  }).join('') || (current==='lead' ? ui('点击选择统筹，或拖动一位负责人到这里。') : (english()?'No linked projects':'暂无关联项目'))
   return `<div class="chart-title"><strong>${ui('组织与进程')}</strong><button id="layout-open">${lead?ui('调整布局'):ui('选择统筹')} ›</button></div>
-    <small class="mode-label">${mode} · ${owners.length} ${english()?'owners':'位负责人'} · ${rows.length} ${english()?'jobs':'个进程'}</small>
+    <small class="mode-label">${mode} · ${owners.length} ${english()?'owners':'位负责人'} · ${groups.size} ${english()?(groups.size===1?'project':'projects'):'个项目'}</small>
     <div class="map-scroll" role="region" aria-label="${ui('组织图')}">
     <div class="org" data-style="${layout.effect}" data-current="${e(current)}">${reserve}
       <div class="radar" aria-hidden="true"></div><svg class="wires" aria-hidden="true"></svg>${top}${bridge}
       ${rank?'<div class="rank">'+rank+'</div>':''}
-      ${jobs?'<div class="rank jobs">'+jobs+'</div>':'<small>'+ui('暂无已读取的进程')+'</small>'}
+      ${jobs?'<div class="rank jobs">'+jobs+'</div>':'<small class="empty-projects">'+(english()?'No projects to show':'暂无项目')+'</small>'}
     </div></div>
     <div class="wire-key"><span>${ui('直派')}</span><span>${ui('执行')}</span><span>${ui('归属')}</span></div>
     <div class="project-index">${indexRows.join('')}</div>
@@ -128,7 +139,7 @@ export function wireGraph(root) {
       const name=el.querySelector('strong')
       const clipped=name.scrollWidth>name.clientWidth+0.5
       const repeated=jobs.some(other=>other!==el && (other.title===el.title || other.dataset.project===el.dataset.project))
-      el.classList.toggle('numbered',clipped||repeated)
+      el.classList.toggle('show-index',clipped||repeated||Number(el.dataset.size)>1)
     }
     const base=svg.getBoundingClientRect(), z=base.width/chart.clientWidth
     const box = n => {
@@ -152,16 +163,16 @@ export function wireGraph(root) {
       paths.add(`<path d="${d}" class="${kind}"/>`+(!['run','direct'].includes(kind)?'':`<path d="${d}" pathLength="100" class="${kind} beam"/>`))
     }
     const quiet=n=>['fault','waiting'].includes(n.dataset.tone)?n.dataset.tone:'static'
-    const live = nodes.some(n=>n.dataset.run==='true' && points.has(n.dataset.owner))
-    link(points.get('boss'),lead,live?'run':'static')
+    const links=jobs.map(n=>({n,owners:JSON.parse(n.dataset.owners),senders:JSON.parse(n.dataset.senders)}))
+    const running=new Set(links.flatMap(l=>l.owners.filter(([,active])=>active).map(([id])=>id)))
+    link(points.get('boss'),lead,running.size?'run':'static')
     for (const n of nodes.filter(n=>n.matches('.owner,.group'))) {
-      const working=nodes.some(t=>t.dataset.owner===n.dataset.node && t.dataset.run==='true')
-      link(lead,points.get(n.dataset.node),working?'run':quiet(n))
+      link(lead,points.get(n.dataset.node),running.has(n.dataset.node)?'run':quiet(n))
     }
-    for (const n of nodes.filter(n=>n.matches('.process'))) {
-      const {owner,senders,run}=n.dataset
-      link(points.get(owner),box(n),run==='true'?'run':quiet(n))
-      for (const [source,active] of JSON.parse(senders)) link(points.get(source),box(n),active?'direct':quiet(n),true)
+    for (const {n,owners,senders} of links) {
+      const target=box(n)
+      for (const [id,active] of owners) link(points.get(id),target,active?'run':quiet(n))
+      for (const [id,active] of senders) link(points.get(id),target,active?'direct':quiet(n),true)
     }
     const markup=[...paths].join('')
     if (drawn!==markup) { svg.innerHTML=markup; drawn=markup }
