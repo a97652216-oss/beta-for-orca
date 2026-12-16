@@ -10,12 +10,12 @@ type Result = {state:"unsupported"|"missing"|"installed"|"running"|"tools"|"erro
 const hashes:Record<string,string> = {
   "Behavior.swift": "f5a3d3a5b6eeb66eedbf3c88d70c1c51d6c8ab0434b3e819335c233f16f99954",
   "Controller.swift": "954f2e4486f86c9cfbd7fa84a18d470406be1e6f39127e967f450c5b6f469288",
-  "Feed.swift": "015f509d57e41d891069e1cf6498a74ccfa8ea53c21795180318aeaa098e333b",
-  "Info.plist": "602096aae831cd473943852c686122f1b600a63b80883a60e007d766e8814eca",
+  "Feed.swift": "f1e3f7a9c1ada2ab0ae5bbd03536b3394a40ee2681865b0c1933c7061f213684",
+  "Info.plist": "fb90126791b8d2879811205e65473a1a5c27559777dff9505f5ed5a00a6384d4",
   "Open.swift": "643fd4e82d1eca61762d39680e858d71ba37969a315989f5aea68d03c49bd259",
-  "Panel.swift": "85c1e8e29e6b6b2839ebc64289cd3f20f03080553cbc49c63efd956cda08554b",
-  "TeamMap.swift": "f6713b45a3356b2119f9a8b5db5144ce80f815879ffe4a7d6b6beca927c6fb3d",
-  "main.swift": "65bb5b25ce16a63ede827d69e6c176ef7f14628a8c1504e16c6ffd68e54582f7"
+  "Panel.swift": "70e097a0b208b0be765717573ab0b2874053080963bd8a2171a79682f3f96399",
+  "TeamMap.swift": "7cc4ad4859932c71a47977ec1ea7629c17b48bdbf822e95ea3c0e0af4601edca",
+  "main.swift": "a9ea16df2af3d29915d826cc0fbc63cfafba0f92d3cb0f6ceb9bc52f784805b3"
 }
 const home = homedir()
 const apps = join(home, 'Applications')

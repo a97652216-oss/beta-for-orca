@@ -64,6 +64,17 @@ export function contentPins(raw: CliGrezza, bots: Bot[]) {
   return { pins, pinIssues }
 }
 
+// A unique parent label is a layout hint only. Never treat it as a dispatch.
+function groupFor(raw:CliGrezza,w:Raw,members:Bot[]) {
+  if (!w.parentWorktreeId) return ''
+  const parent=one(raw.schede.filter(p=>p.worktreeId===w.parentWorktreeId && !p.isArchived &&
+    (p._server||'')===(w._server||'') && (p.hostId||'local')===(w.hostId||'local')))
+  if (!parent || parent.repo==='Bots') return ''
+  const group=text(parent.repo).replace(/^\d{2}(?:-\d{2})?\s+/,'')
+  if(!group)return ''
+  return one(members.filter(b=>text(b.nome).split(/\s*·\s*/)[0]===group))?.id || ''
+}
+
 export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectPin[] = []): MatrixTask[] {
   const tasks = new Map<string, MatrixTask>()
   for (const w of raw.schede) {
@@ -112,7 +123,9 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
       const sender = source?.source === 'boss' ? 'Boss' : by?.nome
       const started = stamp(g.stateStartedAt) || (state === 'working' && job ? stamp(match?.i.startedAt) : 0)
       const terminal = text(g.address) || (g.orcaSessionId ? 'orca_session_id:' + g.orcaSessionId : null)
+      const groupHint = !member && !w.botId && !owners.length && !possible.length ? groupFor(raw,w,members) : ''
       tasks.set(key, {
+        ...(groupHint ? {groupHint} : {}),
         started: started || null, executor: safeTitle(g.agentType), senderId: by?.id || '',
         ...(projectKey ? { projectKey } : {}),
         key, project, owner: member?.id ?? '', sender: sender || '', state, updated,

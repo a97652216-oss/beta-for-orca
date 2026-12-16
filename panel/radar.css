@@ -44,9 +44,8 @@ html:not([data-display=text]) .person-card>header:after,.org .owner[data-tone]:a
 html:not([data-display=text]) .person-card>header {padding-right:10px}
 html:not([data-display=text]) .person-card>header:after {right:0}
 html:not([data-display=text]) .person-card[data-tone=running]>header:after,.org .owner[data-tone=running]:after {
- box-shadow:0 0 7px var(--signal);animation:breathe 2.8s ease-in-out infinite
+ box-shadow:none
 }
-@keyframes breathe {0%,100%{opacity:.78}50%{opacity:1;box-shadow:0 0 3px 1px var(--signal),0 0 10px 2px color-mix(in srgb,var(--signal) 54%,transparent)}}
 .fermo .app *:after {animation:none!important}
 @media(prefers-reduced-motion:reduce){.app *:after{animation:none!important}}
 html[data-theme=electric] {
@@ -87,19 +86,25 @@ html[data-theme=electric] {
  var(--corner) top right/10px 1px,var(--corner) top right/1px 10px,
  var(--corner) bottom left/10px 1px,var(--corner) bottom left/1px 10px,
  var(--corner) bottom right/10px 1px,var(--corner) bottom right/1px 10px,
- linear-gradient(145deg,color-mix(in srgb,var(--signal) 12%,#0b1729),#091421f7);
- background-repeat:no-repeat;box-shadow:inset 0 0 8px #71b2ff15;
+ linear-gradient(145deg,#101e30,#091421);
+ background-repeat:no-repeat;box-shadow:none;
 }
 [data-theme=electric] .org .unit[data-tone=waiting] {--signal:var(--ambra)}
 [data-theme=electric] .org .unit[data-tone=fault] {--signal:var(--rosso)}
 [data-theme=electric] .org .unit[data-tone=running],[data-theme=electric] .org .boss {--signal:#7bc7ff}
 [data-theme=electric] .org .unit[data-tone=running],[data-theme=electric]:not([data-display=text]) .person-card[data-tone=running] {
- border-color:#55abff;box-shadow:0 0 12px #218aff45,inset 0 0 12px #1f88f530;
+ border-color:var(--work-live);box-shadow:none;
 }
-[data-theme=electric] .org .boss {border:1px solid #64baff;color:#e0f2ff;box-shadow:0 0 12px #248fff27,inset 0 0 16px #3187dd40}
+[data-theme=electric] .org .boss {border:1px solid #64baff;color:#e0f2ff;box-shadow:none}
+/* A pending decision has its own marker, independent of branch activity. */
+.org .unit[data-tone=running][data-review=true]:after {
+  content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;
+  background:var(--ambra);box-shadow:none;animation:none
+}
+.org .wires :is(.run,.direct):not(.beam){stroke-width:2.15}
+.org .wires .static{stroke-width:1.5}
 [data-theme=electric] .org .unit:hover {border-color:var(--signal);filter:brightness(1.13)}
 [data-theme=electric] .org .unit[aria-pressed=true] {outline-color:var(--signal)}
-[data-theme=electric] .wires .beam {stroke-width:2.1;filter:drop-shadow(0 0 2px #99deff) drop-shadow(0 0 4px #3990ff)}
 [data-theme=electric] #node-detail,[data-theme=electric]:not([data-display=text]) .record {background:linear-gradient(118deg,#102035e0,#08111cf5);border-radius:10px}
 [data-theme=electric] #node-detail {border-left:2px solid #699bcc}
 [data-theme=graphite] .app *:after {animation:none!important}
@@ -147,14 +152,14 @@ html[data-display=visual] .team-rows .classic {
   color:var(--testo2);background:linear-gradient(128deg,var(--pan2),var(--pan));border-radius:0;border:1.5px solid var(--signal);box-shadow:none;
   padding:13px 11px 8px;font-family:var(--mono);font-size:12px;line-height:1.45
 }
-html[data-display=visual] .team-rows .classic[data-tone=running] {--signal:var(--menta);box-shadow:inset 0 0 0 1px var(--signal),var(--aura)}
+html[data-display=visual] .team-rows .classic[data-tone=running] {--signal:var(--menta);box-shadow:none}
 html[data-display=visual] .team-rows .classic[data-tone=waiting] {--signal:var(--ambra)}
 html[data-display=visual] .team-rows .classic[data-tone=fault] {--signal:var(--rosso)}
 .classic .tag {background:var(--signal);border-color:var(--signal);color:var(--bg);font:bold 10px/1.45 var(--mono);padding-inline:6px}
 .classic .tag:before {content:counter(people, decimal-leading-zero) ' '}
 .classic .bot-testa {flex-wrap:nowrap;align-items:flex-start;gap:9px;margin-bottom:10px;padding:0!important}
 .classic .bot-testa:after {display:none!important}
-.classic .bot-testa .pfp {--lato:48px;border:1.5px solid var(--signal);border-radius:0;box-shadow:var(--aura)}
+.classic .bot-testa .pfp {--lato:48px;border:1.5px solid var(--signal);border-radius:0;box-shadow:none}
 .classic .bot-testa .bot-riga {align-items:baseline;gap:3px 6px}
 .classic .bot-testa strong {font-size:14px}
 .classic .bot-testa .bot-riga p {font-size:11px;color:var(--signal);margin-left:auto;text-shadow:none}
@@ -180,3 +185,21 @@ html[data-display=visual] .team-rows .classic[data-tone=fault] {--signal:var(--r
  .classic .work-field {gap:4px}
  .classic .thread {padding-left:7px}
 }
+
+/* Keep the original card surface. Live state changes the outline and route only. */
+html[data-theme=electric] {
+ --work-live:#ffd071;--wire-run:#ffbf49;--wire-direct:#71c9ff;
+ --shine:#fff8df;--ambra:#ff9867
+}
+.org .unit[data-tone=running],.team-rows .person-card[data-tone=running] {
+ box-shadow:none;border-width:2px
+}
+[data-theme=electric] .org .unit[data-tone=running] {--edge:var(--work-live)}
+html[data-theme=electric]:not([data-display=text]) .team-rows .person-card[data-tone=running] {
+ border-color:var(--work-live);box-shadow:none
+}
+html[data-theme=electric] .classic[data-tone=running] .tag {
+ background:var(--pan);color:var(--testo);border:1px solid var(--work-live)
+}
+html[data-theme=electric] .classic[data-tone=running] .pfp {border-color:var(--work-live)}
+.person-card[data-tone=running][data-review=true] .active-label:after {content:' ●';color:var(--ambra)}

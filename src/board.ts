@@ -16,13 +16,22 @@ export function board(raw: CliGrezza, bots: Bot[], home: string): Board {
     if (b.server?.vecchio) { result.partial = true; continue }
     const homes = raw.schede.filter(w => w.repo === 'Bots' && !w.isArchived && (w._server || '') === server &&
       (w.botId ? w.botId === b.id : w.bot === b.nome && bots.filter(x => x.nome === b.nome).length === 1))
+    const chats=raw.perBot[b.id]?.chat?.chats
+    const bySession=new Map<string,string>()
+    if(Array.isArray(chats)) for(const chat of chats) {
+      if(typeof chat?.id!=='string' || !chat.id) continue
+      const name=safeTitle(chat.title)
+      if(name)bySession.set(chat.id,name)
+    }
     for (const w of homes) for (const a of w.agents ?? []) {
       if (!['working','permission','waiting','blocked','error','failed'].includes(a.state)) continue
       const terminale = a.address || (a.orcaSessionId ? 'orca_session_id:' + a.orcaSessionId : null)
+      const sessionId=a.orcaSessionId || (typeof terminale==='string' && terminale.startsWith('orca_session_id:') ? terminale.slice(16) : '')
+      const fallback=safeTitle(a.conversationName)
       result.sessions.push({
         key: JSON.stringify([b.id, w.worktreeId, terminale || a.paneKey]), owner: b.id, sender: '', senderId: '',
         executor: safeTitle(a.agentType), project: '机器人对话', state: a.state, reason: '',
-        action: safeTitle(a.taskTitle) || safeTitle(a.conversationName) || '未提供任务标题',
+        action: bySession.get(sessionId) || safeTitle(a.taskTitle) || (fallback!==safeTitle(b.nome) ? fallback : '') || '未提供任务标题',
         started: validTime(a.stateStartedAt) ? a.stateStartedAt : null, updated: a.updatedAt || 0,
         target: w.worktreeId && w.path ? { workspace: w.worktreeId, percorso: w.path, terminale, ...(server ? {server} : {}) } : null
       })

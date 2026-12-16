@@ -23,7 +23,7 @@
 
 | 入口 | 可以看到什么 |
 | --- | --- |
-| 总览 | 统筹、负责人和项目之间的关系。同一项目的多条线程归在一起，普通会话留在「在做」。 |
+| 总览 | 统筹、负责人和项目之间的关系。同一项目的多条线程归在一起。点负责人看会话名称和耗时。项目运行时点亮所属分组与路径。分组只表示项目所在的层级，具体派工看详情。同步不全时保留静态线。 |
 | 在做 | 正在工作的负责人排在前面，项目和线程分别计时。可切换卡片、简洁或纯文字。 |
 | 待批 | 集中查看仍需回答的问题。有来源时可打开原对话，按事项号在 Orca 中答复。 |
 | 已完 | 近期完成的事项。工作线程结束但尚待验收的事项不会计入已完。 |
@@ -35,7 +35,7 @@
 在 Orca 桌面版的「设置 → 插件」搜索 **Beta Hub**，核对发布者 **a97652216-oss**。如果目录尚未显示最新版，选择「添加插件 → 从 Git URL」，粘贴下方地址。
 
 ```text
-https://github.com/a97652216-oss/beta-for-orca#v1.0.2
+https://github.com/a97652216-oss/beta-for-orca#v1.0.4
 ```
 
 安装前请查看[代码与权限说明](INSTALL.md)。插件会以你的系统账户权限运行 Node.js 代码，读取工作区和代理状态、调用本机 Orca 命令并保存偏好。
@@ -50,12 +50,12 @@ https://github.com/a97652216-oss/beta-for-orca#v1.0.2
 
 ## English
 
-**Beta Hub** is an open-source community plugin for Orca Desktop. See who is working on each project, track elapsed time per thread, review unanswered questions and check recently completed items. The interface supports English and Simplified Chinese. The illustrations above show sample data.
+**Beta Hub** is an open-source community plugin for Orca Desktop. See who is working on each project, track elapsed time per thread, review unanswered questions and check recently completed items. Select a person to see live chat titles and elapsed time. A running project lights its workspace group without assigning the task to that person. A dotted link means assignment is pending. The interface supports English and Simplified Chinese. The illustrations above show sample data.
 
 Search for **Beta Hub** in Settings → Plugins or [install from Git](INSTALL.md). Verify the publisher **a97652216-oss**. The plugin runs a trusted Node.js worker with your account’s access. Review its code and permissions before enabling it.
 
 ```sh
-orca plugin install a97652216-oss/beta-for-orca@v1.0.2
+orca plugin install a97652216-oss/beta-for-orca@v1.0.4
 ```
 
 Click **Beta Hub** in the status bar. Choose a lead in **Layout**. Switch views with **1–4**. **More → Desktop orb** offers an optional companion for Apple silicon Macs running macOS 14 or later with Apple developer tools and Swift. It builds locally from the included source. Hover to preview projects, click to expand or hold to peek. The orb hides while the Beta Hub sidebar is visible.

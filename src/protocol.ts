@@ -214,6 +214,7 @@ export type ProjectPin = {
 
 export type MatrixTask = {
   projectKey?: string
+  groupHint?: string
   started: number | null; executor: string; senderId: string
   key: string; project: string; owner: string; sender: string; action: string
   state: string; updated: number; reason: string; target: Bersaglio | null

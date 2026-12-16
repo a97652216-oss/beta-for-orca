@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 let ice=Color(red:0.40,green:0.77,blue:1.0), amber=Color(red:1,green:0.76,blue:0.35)
+let workingGold=Color(red:1,green:0.815,blue:0.443), decisionColor=Color(red:1,green:0.57,blue:0.35)
 let faultColor=Color(red:1,green:0.40,blue:0.44), subtle=Color(red:0.69,green:0.76,blue:0.85)
 let surface=Color(red:0.032,green:0.055,blue:0.091)
 let labels=[L("总览","Overview"),L("在做","Work"),L("待批","Review"),L("已完","Done")]
@@ -144,18 +145,18 @@ struct Deck:View {
         Button(action:f){Image(systemName:name).frame(width:23,height:23).contentShape(Rectangle())}.buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
     func row(_ e:Entry)->some View {
-        let color:Color=e.problem ? faultColor : (e.state=="working" ? ice:e.state=="done" ? subtle:amber)
-        let status=["working":L("运行","Live"),"done":L("已完","Done"),"needs_you":L("待批","Review"),"permission":L("等授权","Permission"),"waiting":L("等待","Waiting")][e.state] ?? L("异常","Error")
+        let color:Color=e.problem ? faultColor : (e.state=="working" ? workingGold:e.state=="done" ? subtle:decisionColor)
+        let status=["stale":L("待同步","Sync pending"),"working":L("运行","Live"),"done":L("已完","Done"),"needs_you":L("待批","Review"),"permission":L("等授权","Permission"),"waiting":L("等待","Waiting")][e.state] ?? L("异常","Error")
         return VStack(alignment:.leading,spacing:4) {
             HStack(spacing:4){
-                Text(e.project).foregroundStyle(color).lineLimit(1).truncationMode(.middle).fontWeight(.semibold)
+                Text(e.project).foregroundStyle(e.state=="working" ? ice:color).lineLimit(1).truncationMode(.middle).fontWeight(.semibold)
                 Spacer(minLength:3)
                 Text(status+" · "+e.age(m.offline ? m.stamp ?? Date():Date())+(e.state=="done" ? L("前"," ago"):"")).monospacedDigit().font(.system(size:11)).foregroundStyle(subtle).fixedSize()
             }
             Text(e.name).font(.system(size:13,weight:.medium)).lineLimit(m.compact ? 1:3).fixedSize(horizontal:false,vertical:true)
         }.padding(.horizontal,10).padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading)
-        .background(color.opacity(0.055),in:RoundedRectangle(cornerRadius:9))
-        .overlay(RoundedRectangle(cornerRadius:9).stroke(color.opacity(0.30)))
+        .background(surface,in:RoundedRectangle(cornerRadius:9))
+        .overlay(RoundedRectangle(cornerRadius:9).stroke(color.opacity(e.state=="working" ? 0.95:0.4),lineWidth:e.state=="working" ? 1.35:1))
         .help(e.project+" · "+e.name)
     }
 }

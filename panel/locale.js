@@ -1,6 +1,7 @@
 // Translate interface literals only. Agent names, conversations, tasks, quotes
 // and filenames are interpolated after translation, never searched for labels.
 const labels={
+'待同步':'Sync pending',
 '桌面悬浮球':'Desktop orb',
 'Orca 应用内打开 Beta Hub（非系统全局）':'Open Beta Hub in Orca only (not system-wide)',
 "设置与快捷键":"Settings & shortcuts",

@@ -41,6 +41,20 @@ app.setActivationPolicy(.accessory)
     let w:Obj=["agents":[["state":"working","orcaSessionId":"id"],["state":"working","orcaSessionId":"id"],["state":"done","orcaSessionId":"id2"]]]
     let j=try jobs(["worktrees":[w]])
     precondition(j.count==1)
+    let members=[Member(name:"Studio · QA",avatar:"",id:"demo")]
+    let root:Obj=["worktreeId":"root","repo":"01 Studio"]
+    let group=parentGroup(["parentWorktreeId":"root"],[root],members)
+    precondition(group==members[0].name)
+    precondition(parentGroup(["parentWorktreeId":"root"],[root],members+members).isEmpty)
+    var job=j[0]
+    precondition(projectLinks([job],people:members,trusted:true).isEmpty)
+    job.groupHint=group
+    precondition(job.owner.isEmpty && projectLinks([job],people:members,trusted:true)[group]==true)
+    precondition(projectLinks([job],people:members,trusted:false)[group]==false)
+    job.owner=group
+    precondition(projectLinks([job],people:members,trusted:true)[group]==true)
+    precondition(projectLinks([job],people:members,trusted:false)[group]==false)
+    print("Project grouping, ambiguity, static links and verified activity OK")
     let model=Model()
     model.s=try readFeed(Snapshot(),includeItems:true,includeDone:true);model.stamp=Date()
     print("Geometry",cases,"pending/answered/snoozed/dedupe OK")

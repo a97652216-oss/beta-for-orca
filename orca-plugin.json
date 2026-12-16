@@ -3,7 +3,7 @@
   "publisher": "a97652216-oss",
   "id": "regia-beta",
   "name": "Beta Hub",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "在 Orca 中查看项目分工、运行时长和待批事项，可选 Mac 悬浮球。 Track AI tasks, project owners, elapsed time and decisions in Orca. Optional Mac desktop orb.",
   "author": {
     "name": "阿良Beta"

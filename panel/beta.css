@@ -33,18 +33,35 @@ main {padding:12px;scroll-padding:155px 0 48px}
 .unit.boss {color:var(--ink);background:linear-gradient(110deg,var(--swatch),var(--swatch2));border:none;min-width:116px}
 .boss img,.unit .pfp {--lato:32px;border-radius:6px;overflow:hidden;width:32px;height:32px;object-fit:cover}
 .unit.lead {margin-top:-10px;border-color:var(--menta);text-align:left}
-.unit.live,.unit.lead {border-color:var(--menta);box-shadow:var(--aura)}
+.unit.live,.unit.lead {border-color:var(--menta)}
 .live small {color:var(--menta)}
-.process.live.direct {border-color:var(--direct);box-shadow:var(--direct-aura)}
+.process.live.direct {border-color:var(--direct)}
 .direct.live small {color:var(--direct)}
 .wires {position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:var(--wire-idle);stroke-width:1.3;stroke-linejoin:round}
-.wires .run {stroke:var(--wire-run)}
-.wires .direct {stroke:var(--wire-direct)}
-.wires .beam {stroke:var(--shine);stroke-dasharray:15 85;stroke-width:2.2;filter:drop-shadow(0 0 3px var(--glow));animation:flow 1.65s linear infinite}
-.wires .beam.direct {stroke:var(--shine);filter:drop-shadow(0 0 3px var(--glow));animation-duration:2.4s}
-@keyframes flow {from{stroke-dashoffset:15}to{stroke-dashoffset:-85}}
-.fermo .wires .beam {display:none}
-@media(prefers-reduced-motion:reduce){.wires .beam{display:none}}
+/* A static centerline survives every effect and reduced-motion mode. */
+.wires .run:not(.beam),.wires .direct:not(.beam) {
+  stroke:var(--wire-run)
+}
+.wires .direct:not(.beam) {stroke:var(--wire-direct)}
+.wires .beam,.wires .pulse {
+  stroke:var(--shine);stroke-linecap:round;pointer-events:none;
+  animation:wire-travel 1.24s linear infinite;stroke-dasharray:17 101;
+}
+.wires .beam {stroke-width:2.5}
+.wires .pulse {stroke-width:3.8;stroke-dasharray:2 116;stroke-dashoffset:-17}
+.org[data-style=dash] .wires :is(.run,.direct):not(.beam) {opacity:.52}
+.org[data-style=dash] .wires .beam {animation-name:wire-march;animation-duration:.26s;stroke-dasharray:6 6}
+.org[data-style=dash] .wires .pulse {display:none}
+.org[data-style=electric] .wires .beam {stroke-dasharray:2 5 3 4 11 93;animation-duration:.82s}
+.org[data-style=electric] .wires .pulse {stroke-dasharray:2 52 1 63;stroke-dashoffset:-24;stroke-width:4;animation-duration:.82s}
+@keyframes wire-march {to{stroke-dashoffset:-12}}
+@keyframes wire-travel {to{stroke-dashoffset:-118}}
+@keyframes wire-head {from{stroke-dashoffset:-17}to{stroke-dashoffset:-135}}
+@keyframes wire-sparks {from{stroke-dashoffset:-24}to{stroke-dashoffset:-142}}
+.wires .pulse {animation-name:wire-head}
+.org[data-style=electric] .wires .pulse {animation-name:wire-sparks}
+.fermo .wires :is(.beam,.pulse) {display:none;animation:none}
+@media(prefers-reduced-motion:reduce){.wires :is(.beam,.pulse){display:none;animation:none}}
 .wire-key {justify-content:center;gap:16px;font-size:11px;color:var(--testo2);margin:12px auto}
 .wire-key span:before {content:'';display:inline-block;width:15px;height:2px;vertical-align:middle;margin-right:5px;background:var(--wire-idle)}
 .wire-key span:first-child:before {background:var(--direct)}
@@ -52,6 +69,11 @@ main {padding:12px;scroll-padding:155px 0 48px}
 #node-detail,.record {border-radius:var(--al-r-card);background:var(--pan);border:1px solid var(--riga)}
 #node-detail {padding:12px;overflow-wrap:anywhere;color:var(--testo2);font-size:12px;scroll-margin-bottom:64px}
 #node-detail>b {display:block;color:var(--menta);margin-bottom:5px}
+.session-count,.sync-note {display:block;color:var(--tenue);font-size:11px;margin:0 0 8px}
+.mode-label:has(+.session-count) {margin-bottom:3px}
+.wires .static {stroke:var(--tenue);opacity:.79}
+.wires .unassigned {stroke:var(--tenue);stroke-dasharray:2 4;opacity:.85}
+.chat-trace strong {font-weight:550}
 .trace {display:grid;gap:3px}
 .trace+.trace {border-top:1px solid var(--riga2);margin-top:8px;padding-top:8px}
 .trace strong {color:var(--testo);font-size:14px}
@@ -173,13 +195,6 @@ main {padding:12px;scroll-padding:155px 0 48px}
 .effects {margin:-2px 0 8px}
 .effects button,.display-modes button {flex:1;padding:6px 1px;border-radius:6px;text-align:center}
 .effects button[aria-pressed=true],.display-modes button[aria-pressed=true] {background:var(--sopra);color:var(--menta)}
-.org[data-style=dash] .wires :is(.run,.direct):not(.beam) {stroke-dasharray:5 5;animation:march 1s linear infinite}
-.org[data-style=dash] .wires .beam {display:none}
-.org[data-style=electric] .wires .beam {stroke-dasharray:2 3 4 1 1 5 2 82;animation-duration:1.15s;stroke-width:2.5}
-.org[data-style=electric] .wires .beam.direct {animation-duration:1.55s}
-@keyframes march {to{stroke-dashoffset:-10}}
-.fermo .org .wires path {animation:none!important}
-@media(prefers-reduced-motion:reduce){.org .wires path{animation:none!important}}
 .portrait-actions {display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 12px}
 #portrait-status {width:100%;color:var(--tenue)}
 .mode-label {display:block;font-size:11px;color:var(--tenue);margin:0 0 9px}

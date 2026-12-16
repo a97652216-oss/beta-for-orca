@@ -30,7 +30,7 @@ func call(_ args:[String]) throws -> Obj {
 struct Entry:Identifiable {
     let id:String, project:String, name:String, state:String, stamp:Double
     var chat=false
-    var repo="", space="", owner=""
+    var repo="", space="", owner="", groupHint=""
     func age(_ now:Date)->String {
         let secs=Int(now.timeIntervalSince1970-stamp/1000)
         guard stamp>0,secs>=0 else {return "—"}
@@ -60,10 +60,21 @@ func shortProject(_ text:String)->String {
     let trimmed=text.replacingOccurrences(of:"^\\s*[0-9]{1,3}(?:[-.][0-9]{1,3})+\\s+",with:"",options:.regularExpression)
     return trimmed.isEmpty ? text : trimmed
 }
-func jobs(_ raw:Obj,_ names:[String:String]=[:])throws->[Entry] {
+// Match a parent workspace only as a visual grouping. It cannot assert who ran the task.
+func parentGroup(_ w:Obj,_ spaces:[Obj],_ members:[Member])->String {
+    let parent=w.str("parentWorktreeId")
+    guard !parent.isEmpty else{return ""}
+    let matches=spaces.filter{$0.str("worktreeId")==parent && $0.str("hostId")==w.str("hostId") && $0["isArchived"] as? Bool != true}
+    guard matches.count==1,let root=matches.first,root.str("repo") != "Bots" else{return ""}
+    let label=root.str("repo").replacingOccurrences(of:"^\\d{2}(?:-\\d{2})?\\s+",with:"",options:.regularExpression)
+    let peers=members.filter{$0.short==label}
+    return peers.count==1 ? peers[0].name : ""
+}
+func jobs(_ raw:Obj,_ names:[String:String]=[:],_ people:[Member]=[])throws->[Entry] {
     guard let spaces=raw.list("worktrees") else {throw FeedError.unavailable}
     var seen=Set<String>(), output=[Entry]()
     for w in spaces where w["isArchived"] as? Bool != true {
+        let hint=parentGroup(w,spaces,people)
         for a in w.list("agents") ?? [] {
             let state=a.str("state")
             guard ["working","waiting","permission","blocked","error","failed"].contains(state) else {continue}
@@ -74,7 +85,7 @@ func jobs(_ raw:Obj,_ names:[String:String]=[:])throws->[Entry] {
             var title=[a.str("taskTitle"),a.str("conversationName"),w.str("displayName")].first{!$0.isEmpty} ?? a.str("agentType")
             if title==project && chat { title=L("会话","Chat")+" · "+a.str("agentType")+" · "+String(key.suffix(4)) }
             if w.str("repo")=="Bots",let label=names[key]{title=label}
-            output.append(Entry(id:key,project:project,name:title,state:state,stamp:a.ms("stateStartedAt"),chat:chat,repo:w.str("repoId"),space:w.str("displayName"),owner:chat ? w.str("bot"):""))
+            output.append(Entry(id:key,project:project,name:title,state:state,stamp:a.ms("stateStartedAt"),chat:chat,repo:w.str("repoId"),space:w.str("displayName"),owner:chat ? w.str("bot"):"",groupHint:chat ? "":hint))
         }
     }
     return output.sorted{a,b in
@@ -103,7 +114,13 @@ func entry(_ i:Obj,now:Double)->Entry? {
 func readFeed(_ previous:Snapshot,includeItems:Bool,includeDone:Bool)throws->Snapshot {
     let r=try call(["worktree","ps","--limit","300"])
     var s=previous
-    if includeItems {
+    let newChat=(r.list("worktrees") ?? []).contains { w in
+        w.str("repo")=="Bots" && (w.list("agents") ?? []).contains { a in
+            let id=a.str("orcaSessionId")
+            return a.str("state")=="working" && !id.isEmpty && !previous.jobs.contains{$0.id==id}
+        }
+    }
+    if includeItems || newChat {
         let roster=try call(["bot","list"])
         guard let bots=roster.list("bots") else { throw FeedError.unavailable }
         s.partial = !(roster.list("unreachable") ?? []).isEmpty
@@ -150,11 +167,18 @@ func readFeed(_ previous:Snapshot,includeItems:Bool,includeDone:Bool)throws->Sna
         s.inbox=inbox.sorted{$0.stamp>$1.stamp}
         if includeDone{s.done=Array(archive.sorted{$0.stamp>$1.stamp}.prefix(12))}
     }
-    s.jobs=try jobs(r,s.names)
+    s.jobs=try jobs(r,s.names,s.people)
     for i in s.jobs.indices where !s.jobs[i].chat {
         let j=s.jobs[i]
         if let owners=s.assignment[j.space+"\n"+j.name],owners.count==1 {s.jobs[i].owner=owners.first!}
     }
-    s.partial = s.partial || r["truncated"] as? Bool==true
+    if r["truncated"] as? Bool==true {
+        let current=Set(s.jobs.map(\.repo))
+        for group in previous.projects {
+            guard let old=group.first,!old.repo.isEmpty,!current.contains(old.repo) else{continue}
+            s.jobs.append(Entry(id:old.id,project:old.project,name:old.name,state:"stale",stamp:0,repo:old.repo,space:old.space,owner:old.owner,groupHint:old.groupHint))
+        }
+        s.partial=true
+    }
     return s
 }

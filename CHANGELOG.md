@@ -1,3 +1,9 @@
+# 1.0.4
+
+默认深色主题只用金色边框标出活跃任务，连线有独立的底线、流动光点和拖尾。总览分开显示项目数和运行会话数。点负责人可查看每条会话的标题与耗时。项目活动时点亮对应分组与连线，橙色角标同时保留待批提示。归属不明使用灰色点线。同步不完整时暂停连线动效。
+
+The map separates projects from conversations and keeps structural links visible while assignment data is missing. Select an agent to see session names and elapsed time.
+
 # 1.0.2
 
 项目首页和市场配图改用中文界面，新增 Mac 桌面悬浮球的角标、悬停预览和展开面板对照图。

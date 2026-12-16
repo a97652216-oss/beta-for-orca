@@ -65,7 +65,7 @@ let timerAvviso = 0
 // The overview embeds elapsed time in text, tooltips and accessible labels.
 // Keep the loaded portraits and animated paths mounted when only these change.
 function aggiornaTesti(el, prima, html) {
-  const struttura = s => s.replace(/ (data-info|aria-label)="[^"]*"/g, ' $1=""').replace(/>[^<]+</g, '>#<')
+  const struttura = s => s.replace(/ (data-info|aria-label|data-age|title)="[^"]*"/g, ' $1=""').replace(/>[^<]+</g, '>#<')
   if (!prima || struttura(prima) !== struttura(html)) return false
   const modello = document.createElement('template')
   modello.innerHTML = html
@@ -75,7 +75,7 @@ function aggiornaTesti(el, prima, html) {
     if (!a.nextNode()) return false
     if (a.currentNode.data !== b.currentNode.data && !a.currentNode.parentElement?.classList.contains('gira')) a.currentNode.data = b.currentNode.data
   }
-  for (const attr of ['aria-label', 'data-info']) {
+  for (const attr of ['aria-label', 'data-info','data-age','title']) {
     const vecchi = el.querySelectorAll('[' + attr + ']')
     const nuovi = modello.content.querySelectorAll('[' + attr + ']')
     if (vecchi.length !== nuovi.length) return false
@@ -317,7 +317,16 @@ async function carica(nome = 'regia.quadro') {
       return
     }
     scelte.ordineBot = V.ordineBot(next, scelte.ordineBot)
-    quadro = next
+    // Retain missing *local* cards on truncated reads, without counting them as active.
+    if (next.matrixPartial && next.matrix && prima) {
+      const current=new Set(next.matrix.map(t=>t.projectKey))
+      const saved=new Map()
+      for (const t of [...(prima.matrix||[]),...(prima.staleProjects||[])]) {
+        if(t.projectKey && t.target && !t.target.server && !current.has(t.projectKey))
+          saved.set(t.projectKey,{...t,state:'stale',started:null})
+      }
+      quadro={...next,staleProjects:[...saved.values()]}
+    } else quadro = next
     if (!next.preview && next.matrix) completo = true
     animazioni(quadro)
     muovi(prima, quadro)
@@ -329,8 +338,13 @@ async function carica(nome = 'regia.quadro') {
     console.error('[panel]', errore)
     if (id !== richiesta) return
     erroreLettura = quadro ? T.pannello.workerDownStale : T.pannello.workerDown(errore?.code || errore?.message || T.pannello.errorWord)
-    if (!quadro) $('vista').replaceChildren()
-    stato(Date.now())
+    if (!quadro) {
+      $('vista').replaceChildren()
+      stato(Date.now())
+    } else {
+      quadro={...quadro,matrixPartial:true}
+      disegna()
+    }
   }
 }
 

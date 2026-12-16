@@ -1766,18 +1766,20 @@ export function doing(q, now, view={}) {
   const sandbox=inSandbox(q)
   const classic=!view.display||view.display==='visual'
   const owners=people.map(b=>{
+    const grouped=rows.filter(t=>!t.owner && t.groupHint===b.id)
     const list=rows.filter(t=>t.owner===b.id)
+    const groupedLive=grouped.find(t=>t.state==='working')
     const sub=b.figli.filter(f=>f.tipo==='sub' && !f.vecchio && f.stato==='lavoro')
     const own=list.find(t=>sessions.has(t.key)&&t.state==='working')
     const useful=name=>name && name!=='未提供任务标题' && ![b.nome,b.nome.split(' · ')[0]].includes(name.trim())
     const children=list.filter(t=>!sessions.has(t.key)&&t.state==='working')
     const child=children.find(t=>useful(t.action))||children[0]
     const personal=!!own || (!list.some(t=>sessions.has(t.key)) && b.sessione?.stato==='al lavoro')
-    const live=personal || !!child || sub.length>0
+    const live=personal || !!child || sub.length>0 || !!groupedLive
     const decision=(view.data||tasks(q)).pending.some(r=>r.bot===b.id)
-    const state=live?'running':tone(list,decision)
-    const current=child||own||(!live && (list.find(t=>tone([t])===state)||list[0]))
-    const label=personal?(child||sub.length?ui('本人及子任务运行'):ui('本人运行中')):live?ui('子任务运行中'):current?ui(states[current.state]):decision?ui('需确认'):q.matrixPartial?ui('状态未知'):ui('待命')
+    const state=live?'running':tone([...list,...grouped],decision)
+    const current=child||own||groupedLive||(!live && (list.find(t=>tone([t])===state)||list[0]||grouped[0]))
+    const label=personal?(child||sub.length?ui('本人及子任务运行'):ui('本人运行中')):groupedLive&&!child&&!sub.length?(english()?'Project live':'项目运行中'):live?ui('子任务运行中'):current?ui(states[current.state]):decision?ui('需确认'):q.matrixPartial?ui('状态未知'):ui('待命')
     const started=current?current.started:sub[0]?.da||(personal?b.sessione?.da:null)
     const title=useful(current?.action)?current.action:sub.find(f=>useful(f.nome))?.nome||
       (useful(current?.project)&&current.project!=='机器人对话'?current.project:'')||
@@ -1804,7 +1806,8 @@ export function doing(q, now, view={}) {
     }
     const threadRows=tasksHere.map(t=>thread(t.project||(english()?'Unknown project':'项目未知'),t.action,ui(states[t.state])||t.state,t.started,t.target,t.reason)).join('')+
       sub.map(f=>thread(english()?'Child task':'子任务',f.nome,ui('子任务运行中'),f.da,f.apri,'',english()?'Child':'子任务')).join('')
-    const sessionsMore=list.filter(t=>sessions.has(t.key)&&t!==session).map(t=>thread(ui('机器人对话'),t.action,ui(states[t.state]),t.started,t.target,'',english()?'Chat':'会话')).join('')
+    const branchRows=grouped.map(t=>thread(t.project,t.action,ui(states[t.state]),t.started,t.target,english()?'Assignment pending':'派工待同步',english()?'Group':'项目分组')).join('')
+    const sessionsMore=list.filter(t=>sessions.has(t.key)&&(t!==session||current!==session)).map(t=>thread(ui('机器人对话'),t.action,ui(states[t.state]),t.started,t.target,'',english()?'Chat':'会话')).join('')
     const about=b.specialita?classic?`<p class="bot-cosa">${e(b.specialita)}</p>`:`<details data-owner-detail="${e(b.id)}"><summary>${english()?'Role':'角色介绍'}</summary><p>${e(b.specialita)}</p></details>`:''
     const actions=`<div class="person-links">${session?.target?entry(session.target,ui('打开原会话')):''}${entryPoint}${tastiSandbox(sandbox.perBot.get(b.id),'bot:'+b.id)}</div>`
     const summary=`<strong>${e(b.nome)}</strong><p class="${live?'active-label':''}">${e(label)}${!classic&&age?` <span class="age">· ${age}</span>`:''}</p>`
@@ -1813,17 +1816,18 @@ export function doing(q, now, view={}) {
     const count=classic&&threadRows?`<p class="jobs-count">${tasksHere.length+sub.length} ${english()?'started':'已启动'} · ${running} ${ui('运行中')}</p>`:''
     const titles=classic&&live?b.item.filter(i=>i.consegne.some(d=>d.stato==='working') || children.some(t=>t.action===i.titolo)).map(i=>`<p class="item-line">◇ ${e(i.titolo)}</p>`).join(''):''
     const nowLine=classic&&age?`<div class="now-phase">${e(label)} <span class="age">· ${age}</span></div>`:''
-    return {live,order:positions.get(b.id),html:`<article class="record person-card${classic?' box classic':''}" data-tone="${state}" data-bot="${e(b.nome)}" tabindex="-1">
+    return {live,order:positions.get(b.id),html:`<article class="record person-card${classic?' box classic':''}" data-tone="${state}" data-review="${decision}" data-bot="${e(b.nome)}" tabindex="-1">
       ${classic?`<span class="tag">${english()?'Bot':'机器人'}</span>`:''}${intro}${personalInfo}
       ${field('现在','Now',nowLine+'<h3>'+e(title)+'</h3>')}
       ${field('待办','Items',todo+titles)}
       ${field('已启动','Jobs',count+threadRows)}
+      ${field('分组','Group',branchRows)}
       ${sessionsMore}${classic?'':about}
     </article>`}
   }).sort((a,b)=>Number(b.live)-Number(a.live)||a.order-b.order)
-  const unassigned=rows.filter(t=>!people.some(b=>b.id===t.owner))
+  const unassigned=rows.filter(t=>!people.some(b=>b.id===(t.owner||t.groupHint)))
   const selector=[['visual','卡片','M3 4H21V20H3Z M3 10H21 M10 10V20'],['compact','简洁','M3 6H7 M10 6H21 M3 12H7 M10 12H21 M3 18H7 M10 18H21'],['text','纯文字','M3 6H21 M3 12H16 M3 18H20']]
-  const toolbar=`<div class="work-title"><strong>${ui('运行中')} · ${owners.filter(b=>b.live).length}</strong><div class="display-modes" role="group" aria-label="${ui('显示')}">${selector.map(([id,label,path])=>`<button type="button" data-k="display-${id}" data-display="${id}" title="${ui(label)}" aria-label="${ui(label)}" aria-pressed="${(view.display||'visual')===id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg></button>`).join('')}</div></div>`
+  const toolbar=`<div class="work-title"><strong>${ui('运行中')} · ${rows.filter(t=>t.state==='working').length}</strong><div class="display-modes" role="group" aria-label="${ui('显示')}">${selector.map(([id,label,path])=>`<button type="button" data-k="display-${id}" data-display="${id}" title="${ui(label)}" aria-label="${ui(label)}" aria-pressed="${(view.display||'visual')===id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg></button>`).join('')}</div></div>`
   return `${toolbar}${!q.matrix || q.matrixPartial?'<p class="hint">' + ui('执行数据不完整，请核对 Orca。') + '</p>':''}
     <div class="records team-rows">${owners.map(b=>b.html).join('')}</div>
     ${section(ui('未匹配负责人'),unassigned.map(t=>execution(t,q,now)).join(''))}
