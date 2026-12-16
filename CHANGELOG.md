@@ -1,3 +1,9 @@
+# 1.0.1
+
+Beta Hub is the new display name in Orca and the Mac companion. Existing plugin IDs, settings and repository links are unchanged.
+
+插件与 Mac 悬浮面板统一显示为 Beta Hub。沿用原有插件标识、设置和仓库地址。
+
 # 1.0.0
 
 First community release. Bilingual team map, per-thread work, review and completion views. An optional Mac orb can be compiled from the bundled Swift sources. The sidebar and companion coordinate visibility and tab selection.

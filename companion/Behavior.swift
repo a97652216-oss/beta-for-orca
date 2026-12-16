@@ -191,7 +191,7 @@ final class SidebarSignal {
         duration.submenu=durations
         let preview=m.addItem(withTitle:L("悬停预览","Hover preview"),action:#selector(togglePreview),keyEquivalent:"")
         preview.target=self;preview.state=settings.hover ? .on:.off
-        let sync=m.addItem(withTitle:L("打开 Beta 侧栏时隐藏","Hide when Beta sidebar opens"),action:#selector(toggleSync),keyEquivalent:"")
+        let sync=m.addItem(withTitle:L("打开 Beta Hub 侧栏时隐藏","Hide when Beta Hub sidebar opens"),action:#selector(toggleSync),keyEquivalent:"")
         sync.target=self;sync.state=settings.sync ? .on:.off
     }
 }

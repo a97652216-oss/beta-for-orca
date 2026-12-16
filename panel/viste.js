@@ -371,7 +371,7 @@ function elencoTabellone(q, v, filtrato) {
 }
 
 export function piede(q) {
-  return q.fonti.cli.ok && !q.fonti.cli.parziale ? ui('Beta · 项目视图') : ui('数据未更新')
+  return q.fonti.cli.ok && !q.fonti.cli.parziale ? ui('Beta Hub') : ui('数据未更新')
 }
 
 export function schede(q) {

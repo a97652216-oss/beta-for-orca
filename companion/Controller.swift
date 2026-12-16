@@ -79,11 +79,11 @@ final class HoverPanel:NSPanel {
         model.refresh={ [weak self] in self?.reload(true) }
         model.openBeta={ [weak self] in self?.openPlugin() }
         orb=panel(NSSize(width:62,height:62));orb.title="Beta Orb"
-        sheet=panel(NSSize(width:369,height:474));sheet.title="Beta"
+        sheet=panel(NSSize(width:369,height:474));sheet.title="Beta Hub"
         let parent=NSView(frame:orb.contentView!.bounds)
         let content=NSHostingView(rootView:Orb(model:model));content.frame=parent.bounds
         parent.addSubview(content);hit.frame=parent.bounds;hit.owner=self;parent.addSubview(hit)
-        hit.setAccessibilityElement(true);hit.setAccessibilityRole(.button);hit.setAccessibilityLabel("Beta")
+        hit.setAccessibilityElement(true);hit.setAccessibilityRole(.button);hit.setAccessibilityLabel("Beta Hub")
         orb.contentView=parent
         let body=NSHostingView(rootView:Deck(m:model));body.sizingOptions=[];sheet.contentView=body
         track(orb);track(sheet)
@@ -180,7 +180,7 @@ final class HoverPanel:NSPanel {
                 }
                 self.model.offline=data==nil
                 self.item.button?.toolTip=self.model.hint
-                self.hit.setAccessibilityLabel("Beta · "+self.model.hint)
+                self.hit.setAccessibilityLabel("Beta Hub · "+self.model.hint)
                 if self.requestFull {self.requestFull=false;self.reload(true)}
             }
         }
@@ -197,7 +197,7 @@ final class HoverPanel:NSPanel {
             let entry=m.addItem(withTitle:t,action:a,keyEquivalent:key);entry.target=self
         }
         if suppressed {
-            m.addItem(withTitle:L("Beta 侧栏已打开","Beta sidebar is open"),action:nil,keyEquivalent:"")
+            m.addItem(withTitle:L("Beta Hub 侧栏已打开","Beta Hub sidebar is open"),action:nil,keyEquivalent:"")
         } else {
             add(sheet.isVisible && !model.compact ? L("收起面板","Close panel"):L("展开面板","Open panel"),#selector(toggle))
         }
@@ -205,10 +205,10 @@ final class HoverPanel:NSPanel {
         m.addItem(.separator())
         choices(m)
         m.addItem(.separator())
-        add(L("在 Orca 中打开 Beta","Show Beta in Orca"),#selector(openPlugin))
+        add(L("在 Orca 中打开 Beta Hub","Show Beta Hub in Orca"),#selector(openPlugin))
         add(L("刷新状态","Refresh"),#selector(update),"r")
         m.addItem(.separator())
-        add(L("退出 Beta 悬浮球","Quit Beta Orb"),#selector(exitApp),"q")
+        add(L("退出 Beta Hub 悬浮球","Quit Beta Orb"),#selector(exitApp),"q")
         return m
     }
 }

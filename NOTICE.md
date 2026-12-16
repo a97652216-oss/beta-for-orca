@@ -28,12 +28,12 @@ their use does not mean that the owners sponsor, endorse or are affiliated with 
   a plain triangle instead of the Gemini CLI icon:
   https://partnermarketinghub.withgoogle.com/brands/google/trademarks-and-terms/terms-and-conditions/
 
-## Beta 中文衍生版
+## Beta Hub
 
 作者阿良Beta。基于 https://github.com/cryptosecco/orca-regia-plugin 的 Regia 中文分支 0.9.8，改造组织图、面板控制和反馈撰写。原 Regia 代码保留 cryptosecco 的 MIT 声明。衍生代码与新绘制的几何人物图标 panel/boss.svg 由阿良Beta 以 MIT 许可提供。运行时机器人头像由用户自己的 Orca 环境提供，本包未收录。商标归各权利人。
 
 ## Derivative work
 
-Beta by 阿良Beta is a free MIT-licensed derivative of Regia by cryptosecco, via the Chinese 0.9.8 fork. Original source at https://github.com/cryptosecco/orca-regia-plugin . The fork introduces the four views, an organization and process chart, local panel controls and optional email draft preparation. It removes machine-specific project pins. The original MIT notice is reproduced in LICENSE. Upstream authors and trademark owners do not endorse this fork.
+Beta Hub by 阿良Beta is an MIT-licensed derivative of Regia by cryptosecco, via the Chinese 0.9.8 fork. Original source at https://github.com/cryptosecco/orca-regia-plugin . The fork introduces the four views, an organization and process chart, local panel controls and optional email draft preparation. It removes machine-specific project pins. The original MIT notice is reproduced in LICENSE. Upstream authors and trademark owners do not endorse this fork.
 
 Derivative code and the original geometric placeholder panel/boss.svg © 2026 阿良Beta, MIT. The bundled Regia plugin icon comes from the upstream project. User avatars are loaded at runtime and are not licensed or redistributed here.

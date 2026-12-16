@@ -1,6 +1,6 @@
-# Beta for Orca
+# Beta Hub
 
-**See who’s working on what, how long it’s been running, and which decisions need you.** Beta is a free, open-source community plugin for Orca Desktop. English and 简体中文 are included.
+**See who’s working on what, how long it’s been running, and which decisions need you.** Beta Hub is an open-source community plugin for Orca Desktop. English and 简体中文 are included.
 
 [Install and permissions](INSTALL.md) · [中文介绍](#中文介绍) · [MIT license](LICENSE) · [Credits](NOTICE.md)
 
@@ -8,15 +8,15 @@
 
 ## Get started
 
-In Orca Desktop, open **Settings → Plugins** and search for **Beta**. Choose **a97652216-oss.regia-beta**. If the directory is still indexing the release, install from the [GitHub repository](https://github.com/a97652216-oss/beta-for-orca) or use the Orca CLI.
+In Orca Desktop, open **Settings → Plugins** and search for **Beta Hub**. Choose **a97652216-oss.regia-beta**. If the directory is still indexing the release, install from the [GitHub repository](https://github.com/a97652216-oss/beta-for-orca) or use the Orca CLI.
 
 ```sh
-orca plugin install a97652216-oss/beta-for-orca@v1.0.0
+orca plugin install a97652216-oss/beta-for-orca@v1.0.1
 ```
 
-Review the source and permissions before approving. Beta runs a trusted Node.js worker with your user account’s access. It reads workspace and agent status, runs local Orca CLI commands, stores preferences, can open workspaces, and can show notifications. [Full access and feedback details](INSTALL.md).
+Review the source and permissions before approving. Beta Hub runs a trusted Node.js worker with your user account’s access. It reads workspace and agent status, runs local Orca CLI commands, stores preferences, can open workspaces, and can show notifications. [Full access and feedback details](INSTALL.md).
 
-Click **Beta** in the status bar. The shortcut inside Orca is **⌘⌥⇧B** on macOS or **Ctrl+Alt+Shift+B** on Windows. Select a lead under **Layout**. Dragging people changes the view without reassigning their work.
+Click **Beta Hub** in the status bar. The shortcut inside Orca is **⌘⌥⇧B** on macOS or **Ctrl+Alt+Shift+B** on Windows. Select a lead under **Layout**. Dragging people changes the view without reassigning their work.
 
 ## One panel, four questions
 
@@ -35,22 +35,22 @@ Six themes, three line styles and a reduced-motion setting help you keep the pan
 
 On Apple silicon running macOS 14 or later, you can install Beta Orb from **More → Desktop orb**. It requires Apple developer tools with Swift. The plugin compiles the [included Swift sources](companion) locally after you choose Install. Opening it is a separate choice. Skip it to keep using the entire sidebar. The companion is optional and currently Mac-only.
 
-Hover to preview tasks, hold to peek or click for a timed panel. Right-click the orb to choose 1–60 seconds, close on pointer exit or keep it open. When the Beta sidebar is visible, the desktop orb steps aside. Click **Open Orca** to request the same view. The menu bar β lets you show, hide or quit the companion.
+Hover to preview tasks, hold to peek or click for a timed panel. Right-click the orb to choose 1–60 seconds, close on pointer exit or keep it open. When the Beta Hub sidebar is visible, the desktop orb steps aside. Click **Open Orca** to request the same view. The menu bar β lets you show, hide or quit the companion.
 
 ## 中文介绍
 
-**Beta 把项目分工、每条任务的耗时和需要你决定的问题，放进 Orca 的同一个侧栏。** 免费开源，支持中英文。
+用 **Beta Hub** 在 Orca 侧栏查看项目分工、任务耗时和需要你决定的问题。支持中英文。
 
-在 Orca 的「设置 → 插件」搜索 Beta，核对发布者为 **a97652216-oss**。也可使用上方命令安装。请先查看[权限与使用说明](INSTALL.md)。插件会以你的系统账户运行本机代码。
+在 Orca 的「设置 → 插件」搜索 Beta Hub，核对发布者为 **a97652216-oss**。也可使用上方命令安装。请先查看[权限与使用说明](INSTALL.md)。插件会以你的系统账户运行本机代码。
 
 - **总览** 看谁在统筹、谁在执行。项目按仓库归并，普通对话留在「在做」。
 - **在做** 优先显示正在工作的负责人，每个项目单独计时。卡片、简洁和纯文字可以切换。
 - **待批** 集中查看尚未回答的问题。有来源时可以打开原对话，再按事项号答复。
 - **已完** 列出最近完成的事项。工作线程结束后，仍待验收的事项不会被计入已完。
 
-右上角「更多」可选择主题、语言和连线。点击底部 **Beta** 打开。Mac 可按 **⌘⌥⇧B**，Windows 可按 **Ctrl+Alt+Shift+B**。
+右上角「更多」可选择主题、语言和连线。点击底部 **Beta Hub** 打开。Mac 可按 **⌘⌥⇧B**，Windows 可按 **Ctrl+Alt+Shift+B**。
 
-**桌面悬浮球可选。** Apple 芯片 Mac 需要 macOS 14 或以上版本，并安装含 Swift 的 Apple 开发工具。首次可选「稍后」，也可在「更多 → 桌面悬浮球」安装。安装后再决定是否打开。右键球体设置显示时长，默认显示 3 秒。打开 Beta 侧栏时，悬浮球会自动隐藏。
+**桌面悬浮球可选。** Apple 芯片 Mac 需要 macOS 14 或以上版本，并安装含 Swift 的 Apple 开发工具。首次可选「稍后」，也可在「更多 → 桌面悬浮球」安装。安装后再决定是否打开。右键球体设置显示时长，默认显示 3 秒。打开 Beta Hub 侧栏时，悬浮球会自动隐藏。
 
 ## Feedback and credits
 

@@ -46,7 +46,7 @@ struct Orb:View {
             if !model.offline && !model.s.issues.isEmpty {Circle().fill(faultColor).frame(width:8,height:8).offset(x:-18,y:-18)}
         }.frame(width:62,height:62)
         .onAppear{withAnimation(.easeInOut(duration:1.35).repeatForever(autoreverses:true)){pulse=true}}
-        .accessibilityElement(children:.ignore).accessibilityLabel("Beta · "+model.hint)
+        .accessibilityElement(children:.ignore).accessibilityLabel("Beta Hub · "+model.hint)
     }
     func badge(_ n:Int,_ color:Color)->some View {
         Text(n>99 ? "99+" : "\(n)").font(.system(size:10,weight:.bold,design:.rounded)).monospacedDigit()
@@ -70,7 +70,7 @@ struct Deck:View {
             HStack(spacing:9) {
                 Text("β").font(.system(size:18,weight:.semibold,design:.rounded)).frame(width:26,height:26)
                     .background(LinearGradient(colors:[ice,.blue],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:8))
-                Text("Beta").font(.system(size:16,weight:.semibold))
+                Text("Beta Hub").font(.system(size:16,weight:.semibold))
                 Spacer()
                 if m.compact {
                     Text(m.gesture).foregroundStyle(subtle)

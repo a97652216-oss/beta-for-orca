@@ -8,8 +8,12 @@ import { mime, compose } from '../panel/draft.js'
 import type { PanelRequestContext } from 'orca/worker'
 
 const config = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-test('Beta is a separate local contribution with a status command', () => {
+test('Beta Hub is a separate contribution with a status command', () => {
   assert.equal(config.id,'regia-beta')
+  assert.equal(config.name,'Beta Hub')
+  assert.equal(config.contributes.commands[0].title,config.name)
+  assert.equal(config.contributes.panels[0].title,config.name)
+  assert.equal(config.contributes.statusBarItems[0].text,config.name)
   assert.equal(config.author.name,'阿良Beta')
   assert.equal(config.license,'MIT')
   assert.equal(config.contributes.panels[0].id,'beta')

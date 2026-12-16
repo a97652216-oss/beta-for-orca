@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>BetaOrb</string>
 <key>CFBundleName</key><string>Beta Orb</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>BetaPluginKey</key><string>a97652216-oss.regia-beta</string>
 <key>LSUIElement</key><true/>

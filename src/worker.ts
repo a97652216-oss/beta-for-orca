@@ -51,7 +51,7 @@ const CHIAVE_BOT = 'scelte.bot'
  */
 const CHIAVE_SERVER = 'server.scelto'
 /** Come finisce, col registro condiviso, il motivo di un invio che forse è arrivato. */
-const FORSE_E_BASTA = '请查看聊天：选项可能已经送达。Beta不会为同一个问题重复发送；如果聊天里没有，请在那里回复。'
+const FORSE_E_BASTA = '请查看聊天：选项可能已经送达。Beta Hub 不会为同一个问题重复发送；如果聊天里没有，请在那里回复。'
 
 let ferma: (() => void) | null = null
 
@@ -770,9 +770,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       const result = JSON.parse(await dip.lancia(exe, ['plugin','open',pluginKey,'--panel','beta','--json']))
       if (!result.ok) throw Error()
       orca.panels.post('beta.expand', {})
-      return 'Beta · 组织与进程'
+      return 'Beta Hub'
     } catch {
-      return '请在右侧栏选择 Beta。请确认当前工作区与插件已启用。'
+      return '请在右侧栏选择 Beta Hub。请确认当前工作区与插件已启用。'
     }
   })
 

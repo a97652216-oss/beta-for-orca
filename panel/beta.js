@@ -155,7 +155,7 @@ modal.addEventListener('paste',ev=>{
 $('check').onclick=()=>{
   const title=$('subject').value.trim(),body=$('body').value.trim()
   if (!title && !body && !files.length) return note('请填写文字或添加截图。')
-  const subject='[Beta · '+$('category').value+'] '+title
+  const subject='[Beta Hub · '+$('category').value+'] '+title
   const source=$('include').checked?'\n\n'+ui('任务标题')+' · '+$('context').querySelector('span').textContent:''
   mode({subject,body:(body||title||ui('请查看截图。'))+source,files:[...files]})
 }
@@ -170,7 +170,7 @@ async function deliver(ev,save) {
   note(save?'正在请求保存…':'正在请求系统撰写…')
   try {
     if (save) {
-      const result=await api.files?.saveAs({suggestedName:'Beta-feedback.eml',mimeType:'message/rfc822',data:mime(draft)})
+      const result=await api.files?.saveAs({suggestedName:'Beta-Hub-feedback.eml',mimeType:'message/rfc822',data:mime(draft)})
       note(result?.status==='saved'?'已保存草稿，尚未发送。':result?.status==='cancelled'?'已取消保存。':'宿主没有提供保存接口。')
     } else note(await compose(draft,api))
   } catch {note(save?'保存未确认，请重试。':'撰写未确认，请检查邮件客户端或另存草稿。')}

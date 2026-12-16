@@ -5,7 +5,7 @@
 // Overrides of these defaults, if any, are in `src/edizione.ts` and `panel/edizione.js`, and nowhere else.
 
 /** The plugin's display name, in the status bar, in notifications and in the panel. */
-export const NOME = 'Beta'
+export const NOME = 'Beta Hub'
 
 /** How the queue and the titles are read. */
 export type Opzioni = {

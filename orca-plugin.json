@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "publisher": "a97652216-oss",
   "id": "regia-beta",
-  "name": "Beta · 组织与进程 / Team Map",
-  "version": "1.0.0",
-  "description": "按项目查看分工、在做任务、待批与交付，可选免费 Mac 悬浮球。 Track projects, active work, decisions and deliveries with an optional free Mac orb.",
+  "name": "Beta Hub",
+  "version": "1.0.1",
+  "description": "在 Orca 中查看项目分工、运行时长和待批事项，可选 Mac 悬浮球。 Track AI tasks, project owners, elapsed time and decisions in Orca. Optional Mac desktop orb.",
   "author": {
     "name": "阿良Beta"
   },
@@ -20,7 +20,7 @@
     "panels": [
       {
         "id": "beta",
-        "title": "Beta",
+        "title": "Beta Hub",
         "icon": "gauge",
         "entry": "panel/index.html",
         "ui": "html"
@@ -29,17 +29,17 @@
     "commands": [
       {
         "id": "show",
-        "title": "Beta · 打开组织与进程 / Open Team Map",
+        "title": "Beta Hub",
         "when": "global"
       }
     ],
     "statusBarItems": [
       {
         "id": "status",
-        "text": "Beta",
+        "text": "Beta Hub",
         "icon": "gauge",
         "tone": "neutral",
-        "tooltip": "打开 Beta · 组织与进程 / Open Team Map",
+        "tooltip": "Open Beta Hub",
         "command": "show"
       }
     ],
@@ -61,7 +61,7 @@
       {
         "key": "queueBot",
         "title": "原队列负责人 / Legacy queue owner",
-        "description": "Orca 应用内打开 Beta · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta，或命令面板搜索 Beta → 打开组织与进程。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–4 切页。此设置仅过滤原队列。 In Orca, use the shortcut, Beta status button or palette → Open Team Map. B/F/1–4 apply in the panel outside inputs and dialogs.",
+        "description": "Orca 应用内打开 Beta Hub · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta Hub，或命令面板搜索 Beta Hub。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–4 切页。此设置仅过滤原队列。 In Orca, use the shortcut, Beta Hub status button or palette → Beta Hub. B/F/1–4 apply in the panel outside inputs and dialogs.",
         "type": "string",
         "default": "",
         "maxLength": 80,
@@ -168,7 +168,7 @@
   ],
   "cover": {
     "path": "images/cover.jpg",
-    "alt": "Beta for Orca with the optional Mac companion showing a sample team map"
+    "alt": "Beta Hub with the optional Mac companion showing a sample team map"
   },
   "screenshots": [
     {

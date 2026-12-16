@@ -56,15 +56,15 @@ html[data-ui-locale=en] .person-links button {white-space:normal}
   .work-title {font-size:12px}
   .work-title .display-modes button {width:26px}
   html[data-ui-locale=en] .app .viste {letter-spacing:0;font-size:11.5px}
-  html[data-ui-locale=en] .barra button {font-size:11px;padding-inline:3px}
-  html[data-ui-locale=en] .barra #toggle {font-size:12px}
-  html[data-ui-locale=en] .barra #toggle:after {display:none}
+  .app .barra button {font-size:11px;padding-inline:3px}
+  .app .barra #toggle {font-size:12px}
+  .app .barra #toggle:after {display:none}
 }
 @container app (max-width:204px) {
   .work-title {font-size:11.5px}
   .work-title .display-modes button {width:23px}
   .barra #toggle b {width:18px;height:18px}
-  html[data-ui-locale=en] .barra button {padding-inline:2px}
+  .app .barra button {padding-inline:2px}
 }
 
 #shortcut-help {margin:4px 0;padding:8px;border-block:1px solid var(--riga);line-height:1.5;color:var(--testo2);overflow-wrap:anywhere}

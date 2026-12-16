@@ -29,9 +29,9 @@ export function installOrbGuide(api, expand) {
       missing: [text('安装桌面悬浮球？','Install the desktop orb?'),
         text('收起侧栏后，用悬浮球查看任务。','Check tasks with the sidebar closed.')+' '+tools, text('安装悬浮球','Install orb')],
       installed: [text('悬浮球已安装，是否打开？','Orb installed. Open it now?'),
-        text('打开后，关闭 Beta 侧栏即可看到悬浮球。','After opening, close the Beta sidebar to see the orb.'),text('打开悬浮球','Open orb')],
+        text('打开后，关闭 Beta Hub 侧栏即可看到悬浮球。','After opening, close the Beta Hub sidebar to see the orb.'),text('打开悬浮球','Open orb')],
       running: [text('悬浮球正在运行','The orb is running'),
-        text('关闭 Beta 侧栏后即可看到悬浮球。','Close the Beta sidebar to show the orb.')],
+        text('关闭 Beta Hub 侧栏后即可看到悬浮球。','Close the Beta Hub sidebar to show the orb.')],
       unsupported: [text('此设备不支持悬浮球','Orb unavailable on this device'),support],
       tools: [text('需要 Apple 开发工具','Apple developer tools required'),
         text('安装开发工具后，可从「更多」重新检查。','Once the tools are installed, check again from More.'),text('重新检查','Check again')],
@@ -48,7 +48,7 @@ export function installOrbGuide(api, expand) {
     message.textContent = body || ''
     message.hidden = !body
     document.getElementById('orb-name').textContent = text('桌面悬浮球','Desktop orb')
-    document.getElementById('orb-free').textContent = text('免费 · 可选','Free · Optional')
+    document.getElementById('orb-optional').textContent = text('可选','Optional')
     note.hidden = !failedSave
     note.textContent = failedSave ? text('本次偏好未保存。','Preference could not be saved.') : ''
     primary.textContent = action || ''

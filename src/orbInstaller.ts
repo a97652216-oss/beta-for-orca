@@ -8,12 +8,12 @@ const pluginKey = "a97652216-oss.regia-beta"
 export { pluginKey }
 type Result = {state:"unsupported"|"missing"|"installed"|"running"|"tools"|"error",reason?:string}
 const hashes:Record<string,string> = {
-  "Behavior.swift": "458f6bd32fcd373b3cfd161aedb47ce1b77ba10aec5284a1230931c37b404da3",
-  "Controller.swift": "ba90937ef46c3d919fb2d369297774c6a5a20137b01a4101f1686c333978f533",
+  "Behavior.swift": "f5a3d3a5b6eeb66eedbf3c88d70c1c51d6c8ab0434b3e819335c233f16f99954",
+  "Controller.swift": "954f2e4486f86c9cfbd7fa84a18d470406be1e6f39127e967f450c5b6f469288",
   "Feed.swift": "015f509d57e41d891069e1cf6498a74ccfa8ea53c21795180318aeaa098e333b",
-  "Info.plist": "78881a51b59366255cf92a1f51ebbe16414408ea35ecc6444cfd9bc61853421a",
+  "Info.plist": "602096aae831cd473943852c686122f1b600a63b80883a60e007d766e8814eca",
   "Open.swift": "643fd4e82d1eca61762d39680e858d71ba37969a315989f5aea68d03c49bd259",
-  "Panel.swift": "e99d693ef079f52b4b97b7cf800a1a53d533f733712862b8d25e52a3f0f96ec6",
+  "Panel.swift": "85c1e8e29e6b6b2839ebc64289cd3f20f03080553cbc49c63efd956cda08554b",
   "TeamMap.swift": "f6713b45a3356b2119f9a8b5db5144ce80f815879ffe4a7d6b6beca927c6fb3d",
   "main.swift": "65bb5b25ce16a63ede827d69e6c176ef7f14628a8c1504e16c6ffd68e54582f7"
 }
