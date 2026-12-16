@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { mailBridge } from './mail'
+import { matrix } from './matrix'
+import { board } from './board'
+import { mime, compose } from '../panel/draft.js'
+import type { PanelRequestContext } from 'orca/worker'
+
+const config = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+test('Beta is a separate local contribution with a status command', () => {
+  assert.equal(config.id,'regia-beta')
+  assert.equal(config.author.name,'阿良Beta')
+  assert.equal(config.license,'MIT')
+  assert.equal(config.contributes.panels[0].id,'beta')
+  assert.equal(config.contributes.statusBarItems[0].command,config.contributes.commands[0].id)
+})
+
+test('A live dispatch match is required for a direct source',()=>{
+  const task={address:'t',state:'working',taskTitle:'Check sample',stateStartedAt:40}
+  const job={dispatchId:'d',terminal:'t',workspace:'w',outcome:'in_progress',terminalState:'active'}
+  const record:any={state:'working',dispatchId:'d',source:{source:'boss'}}
+  const raw:any={schede:[{worktreeId:'w',repo:'Example',botId:'b',agents:[task]}],operai:[job],perBot:{b:{lavori:{items:[record]}}}}
+  const current=()=>matrix(raw,[{id:'a',nome:'Lead'},{id:'b',nome:'Owner'}] as any,'')[0]
+  assert.equal(current().sender,'Boss')
+  record.source={source:'bot',botId:'a'}
+  assert.equal(current().senderId,'a')
+  record.source={source:'app'}
+  assert.equal(current().sender,'')
+  record.source={source:'boss'}
+  job.terminal='other'
+  assert.equal(current().sender,'')
+})
+
+test('Only unresolved questions and dated completions enter the two lists',()=>{
+  const question={eventId:'q',ask:{questions:[{prompt:'Ready?',options:[{label:'Yes'}]}]}}
+  const row=(number:number,status:string,data={})=>({number,status,title:'Sample',uid:'demo-'+number,...data})
+  const item={counts:{},items:[row(1,'needs_you',{question}),row(2,'needs_you',{question:{...question,answeredAt:2}}),row(3,'waiting',{question}),row(4,'needs_you'),row(5,'failed',{closedAt:6})],
+    completed:{items:[row(6,'done'),row(7,'done',{closedAt:18}),row(8,'done',{closedAt:20})]}}
+  const data=board({schede:[],perBot:{b:{item}}} as any,[{id:'b',nome:'Owner'}] as any,'')
+  assert.deepEqual(data.pending.map(x=>x.number),[1])
+  assert.deepEqual(data.completed.map(x=>x.number),[8,7])
+  assert.equal(data.pending[0].target,null)
+})
+
+test('Review payload preserves exact attachment bytes and has no send success state',async()=>{
+  const data=readFileSync(new URL('../assets/icon.png',import.meta.url)).toString('base64')
+  const draft={subject:'[Beta] Test',body:'检查',files:[{type:'image/png',data}]}
+  const source=mime(draft)
+  assert.match(source,/To: a97652216@gmail\.com\r\n/)
+  assert.match(source,/Content-Disposition: attachment; filename="screenshot-1.png"/)
+  assert.ok(source.replaceAll('\r\n','').includes(data))
+  const caller={panel:{id:'demo',surface:'panel',contributionId:'beta'}} as PanelRequestContext
+  let called=0
+  const bridge=mailBridge(async json=>{
+    called++
+    assert.deepEqual(JSON.parse(json).images,[data])
+    return 'requested'
+  },'darwin')
+  const status=await compose(draft,{plugin:{request:(_name:string,arg:unknown)=>bridge(arg,caller)}})
+  assert.equal(called,1)
+  assert.match(status,/已请求系统撰写/)
+  assert.equal(await bridge({offset:5,last:true,part:'x'},caller),'invalid')
+  assert.equal(called,1)
+})
+
+import { arrange, identity, move } from '../panel/layout.js'
+test('Layout uses stable identity, keeps a missing lead empty, and refuses ambiguous sources',()=>{
+  const people=[{id:'a',nome:'Lead'},{id:'b',nome:'Owner'},{id:'c',nome:'Third'}]
+  const rows=[{senderId:'a',owner:'c'},{senderId:'b',owner:'c'}]
+  assert.equal(arrange({},people,rows,{}).lead,null)
+  const chosen={lead:identity(people[1]),radial:true,center:'boss'}
+  assert.equal(arrange({},people,rows,chosen).lead?.id,'b')
+  assert.equal(arrange({},[{id:'z',nome:'Owner'}],rows,chosen).lead,null)
+  assert.equal(arrange({coda:{presente:true,bot:'Lead'}},people,rows,{}).lead?.id,'a')
+  assert.equal(arrange({},people,rows.slice(1),{}).lead?.id,'b')
+  assert.deepEqual(move(['a','b','c'],'a','c'),['b','c','a'])
+})

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Beta</title>
+    <link rel="stylesheet" href="./regia.css" />
+    <link rel="stylesheet" href="./beta.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="testa">
+        <div class="barra">
+          <button id="toggle" aria-expanded="true" title="展开或收起 (B)"><b>β</b> Beta</button>
+          <button id="feedback">反馈</button>
+          <button id="pin" aria-pressed="true" title="固定面板，取消后移出自动收起">固定</button>
+          <button id="zoom" aria-pressed="false" title="放大或还原 (F)">放大</button>
+          <button class="aggiorna" id="aggiorna" type="button" title="立即重新读取所有数据源">刷新</button>
+        </div>
+        <nav class="viste" role="tablist" aria-label="视图" id="schede"></nav>
+        <div class="tabellone" id="tabellone" role="group" aria-label="代理概览"></div>
+        <div class="fonti" id="fonti" aria-live="polite"></div>
+      </header>
+      <div class="avviso" id="avviso" role="status" hidden></div>
+      <main id="vista"><p class="scheletro">正在读取数据…</p></main>
+      <div class="prova" id="prova"></div>
+      <footer class="piede"><div class="scr"><b>#</b><span id="scr">加载中</span><i></i></div><span class="orol" id="orol"></span></footer>
+    </div>
+    <script type="module" src="./regia.js"></script>
+    <script type="module" src="./beta.js"></script>
+  </body>
+</html>

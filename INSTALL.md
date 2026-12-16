@@ -1,0 +1,53 @@
+# 安装与使用 · Install and use
+
+## 简体中文
+
+免费、MIT 许可。作者阿良Beta。基于 [cryptosecco 的 Regia](https://github.com/cryptosecco/orca-regia-plugin) 和中文 0.9.8 分支。独立目录插件 ID 为 `local.regia-beta`，可以与 Regia 并存。建议使用 Orca 桌面 1.4.311 或兼容版本，开启插件支持并确认 CLI 可用。需要工作区和机器人自身的任务记录，无需另建账号或安装依赖。
+
+1. 下载并解压 ZIP，或克隆到新的目录。进入包含 `orca-plugin.json` 的插件根目录。按下方命令先查看能力和校验结果。
+2. 确认信任代码后再运行安装命令。它会提示 `approval_required` 并给出本机的完整确认命令。请核对插件、版本、来源与权限，确认同意后按宿主原样提示重跑。文件或来源变化后须重新检查。
+3. 点击 Orca 桌面状态栏 Beta，或在命令面板查找 Beta。也可在右侧栏选择 Beta。当前快捷入口面向目录安装。若直接按 Git 地址安装，宿主可另分配发布者前缀，建议先克隆再从目录安装。
+4. 在面板中按 B 展开或收起，F 放大或还原，1 到 4 依次切换总览、在做、待批、已完。输入文字时不触发。点击「固定」切到自动收起，再点恢复。右键任务或点「反馈」，核对草稿后再交给邮件应用。
+5. 在总览用「选择统筹」或「调整布局」点选统筹，或拖放负责人到统筹位。下方可左右排序、恢复自动。放射视图的中心只影响显示，原队列设置仅过滤原队列。
+6. 待批中的原对话按钮可能恢复已收起的标签。答复、授权仍由本人在原会话处理。卸载或禁用请使用 Orca 插件设置里的 Beta 项。
+
+## English
+
+Free under MIT. Maintained by 阿良Beta, derived from [Regia by cryptosecco](https://github.com/cryptosecco/orca-regia-plugin) through the Chinese 0.9.8 branch. The folder installation uses `local.regia-beta` and can coexist with Regia. Use Orca Desktop with plugin support and its CLI. The validation environment used 1.4.311. There is no separate account or dependency installation. The panel language is Chinese.
+
+1. Extract the archive or clone into a fresh folder. In the folder containing `orca-plugin.json`, run the checks below and review the source.
+2. When you trust the code, run the install command. On `approval_required`, review the publisher, capabilities, version and files. Follow Orca's exact fingerprint command only if you consent. Repeat the review for changed files or sources.
+3. Select Beta in the Orca status bar, command palette or right sidebar. The shortcut targets a local folder installation. Direct Git installation may assign a different publisher prefix.
+4. Within the panel, B toggles visibility and F toggles zoom. Keys 1–4 select Overview, In progress, Needs you and Completed. Pinning is on by default. Switch to auto to collapse on pointer exit. Click a node for source, owner, action and elapsed time. Blue indicates verified direct dispatch, purple a running chain and grey a relationship. Use 选择统筹 or 调整布局 to promote or reorder owners by button, keyboard or drag and drop. The layout stays in local plugin storage. Restore automatic order to follow a unique queue holder or cross-owner dispatcher. Switch between the default hierarchy and radial view with a separate center picker. Neither layout nor queue settings filter the four views. Unknown sources stay unknown.
+5. Needs you filters for explicit questions. Opening the original conversation may restore a hidden tab. Answer in Orca. Completed requires a valid closure time and samples up to 30 recently changed completed items per owner. Disable or remove Beta through Orca plugin settings.
+
+## 检查 · Checks
+
+```sh
+orca plugin inspect .
+orca plugin validate .
+orca plugin check .
+orca plugin test .
+```
+
+测试运行本地代码。先读代码再测试。Tests run outside a sandbox. Review the code first.
+
+## 目录安装 · Folder installation
+
+```sh
+orca plugin install .
+```
+
+## 权限与反馈 · Permissions and feedback
+
+`trusted-worker` 在宿主账户下运行 Node 代码，权限清单不能限制其全部系统访问。它能读取工作区、代理、机器人头像和可选状态文件，使用自身设置和存储，定位工作区与会话。原队列可在配置后向选中机器人转交选项。通知权限继承自上游。默认未启用配对服务器。未声明新的宿主权限。
+
+A trusted worker runs Node code with your OS account's access. Its six host grants cover workspace and agent reads, private storage and settings, workspace navigation and notifications. It uses local Orca CLI queries, bot portraits and optional status files. The legacy queue can relay choices to a bot you select. Paired servers default to off.
+
+Right-click a task or open feedback. Review the recipient, text and images before handing off. The only feedback destination is a97652216@gmail.com. Text uses mailto. On macOS the worker can request a compose window via osascript and NSSharingService. Export .eml with MIME attachments when unavailable. Inspect screenshots and metadata for sensitive data. Send manually in your mail client. No automatic sending or delivery confirmation.
+
+## 0.9.8-beta.3
+
+层级视图按 Boss、统筹、负责人、进程排列。每层固定一排。人数多时点图上方左右箭头或在图内横向滚动。点击卡片读取完整姓名与关联任务，原队列的筛选不会改变看板成员。按「调整布局」可用 Tab 和 Enter 指定统筹与排序。
+
+Hierarchy view keeps one row per level. When the chart is wider than the sidebar, scroll horizontally or use the arrow buttons. Select any card for details. Use Tab and Enter in the layout dialog to select a lead and reorder members.
