@@ -3,7 +3,7 @@
   "publisher": "a97652216-oss",
   "id": "regia-beta",
   "name": "Beta Hub",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "在 Orca 中查看项目分工、运行时长和待批事项，可选 Mac 悬浮球。 Track AI tasks, project owners, elapsed time and decisions in Orca. Optional Mac desktop orb.",
   "author": {
     "name": "阿良Beta"
@@ -168,13 +168,18 @@
   ],
   "cover": {
     "path": "images/cover.jpg",
-    "alt": "Beta Hub with the optional Mac companion showing a sample team map"
+    "alt": "Beta Hub 中文界面与 Mac 桌面悬浮球，示例数据展示三位负责人和三个项目。"
   },
   "screenshots": [
     {
       "path": "images/desktop.jpg",
-      "alt": "Nova coordinates three projects while one task waits for a decision",
-      "caption": "Optional Mac companion · Overview and Work with sample data"
+      "alt": "蓝色数字显示运行进程，橙色数字显示待批事项。悬停时出现摘要，点击后展开完整组织图。",
+      "caption": "Mac 桌面悬浮球 · 角标、悬停预览与点击展开（示例数据）"
+    },
+    {
+      "path": "images/sidebar.png",
+      "alt": "Orca 中文侧栏的总览、在做与待批三个页面并排展示。",
+      "caption": "Orca 侧栏 · 查看项目分工、各线程耗时和待批问题（示例数据）"
     }
   ]
 }

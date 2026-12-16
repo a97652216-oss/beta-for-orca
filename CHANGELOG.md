@@ -1,3 +1,9 @@
+# 1.0.2
+
+项目首页和市场配图改用中文界面，新增 Mac 桌面悬浮球的角标、悬停预览和展开面板对照图。
+
+The project page now opens in Chinese with screenshots of the Mac orb and the Orca sidebar. The English guide remains available.
+
 # 1.0.1
 
 Beta Hub is the new display name in Orca and the Mac companion. Existing plugin IDs, settings and repository links are unchanged.
