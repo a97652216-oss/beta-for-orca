@@ -1,22 +1,64 @@
-# Beta · 组织与进程
+# Beta for Orca
 
-免费开源的 Orca 桌面任务面板 · Free, open-source task panel for Orca Desktop.
+**See who’s working on what, how long it’s been running, and which decisions need you.** Beta is a free, open-source community plugin for Orca Desktop. English and 简体中文 are included.
 
-[安装、使用与权限 · Installation, usage and permissions](INSTALL.md) · [MIT](LICENSE) · [Upstream and modifications](NOTICE.md)
+[Install and permissions](INSTALL.md) · [中文介绍](#中文介绍) · [MIT license](LICENSE) · [Credits](NOTICE.md)
 
-解压后进入插件目录，先运行 `orca plugin inspect .`。Review the code and permissions before installation.
+![Team map in the optional Mac companion, rendered with sample projects](images/cover.jpg)
 
-作者阿良Beta。基于 Regia 中文 0.9.8。见 LICENSE 与 NOTICE.md。解压后选择含 orca-plugin.json 的文件夹，需由本人检查并批准独立插件 local.regia-beta。
+## Get started
 
-Orca 桌面状态栏或命令面板搜索 Beta。面板内 B 展开收起，F 放大还原，1–4 切换总览、在做、待批、已完。默认固定，改为自动后移出 0.8 秒收起。选择节点查看当前数据。点击「选择统筹」或「调整布局」，可指定任意负责人为统筹、左右排序或恢复自动。也可拖动负责人到统筹位或其他负责人位置。布局仅存本机。自动模式可沿用原队列的唯一负责人，或由唯一跨负责人派工来源推定。有歧义时请选择，离线时保留原 ID。层级固定同排，点选项目查看各线程详情。切换统筹不筛选待批。在做页的运行数量旁可选卡片、简洁、纯文字，独立记住选择。蓝线只取可核实的 Boss 或跨负责人派工，主题高亮线标识运行，灰线表示归属。缺失信息不估算进度。
+In Orca Desktop, open **Settings → Plugins** and search for **Beta**. Choose **a97652216-oss.regia-beta**. If the directory is still indexing the release, install from the [GitHub repository](https://github.com/a97652216-oss/beta-for-orca) or use the Orca CLI.
 
-待批列出仍需本人确认的 Needs you，已答、已失效和已延后问题不列入。未能识别的记录应在 Orca 中核对。点击「打开原对话」会重新核对并可能恢复已收起的标签，需自行在 Orca 答复。已完按有效完成时间排序，每位负责人最多读取最近变更的 30 条完成记录。图下原队列保留独立的旧版选择转交功能，选择接收机器人后才可转交消息，不能提交原生审批。
+```sh
+orca plugin install a97652216-oss/beta-for-orca@v1.0.0
+```
 
-右键任务或从 ••• 进入反馈。核对后可请求系统邮件撰写或保存带 MIME 附件的 .eml。收件人为 a97652216@gmail.com。图片原样进草稿，发送前检查截图和元数据。文字走 mailto，图文通过 macOS 系统邮件分享服务尝试撰写，其他系统可另存草稿。请检查实际附件，部分客户端需转发或重新附加。没有直投服务或送达回执。
+Review the source and permissions before approving. Beta runs a trusted Node.js worker with your user account’s access. It reads workspace and agent status, runs local Orca CLI commands, stores preferences, can open workspaces, and can show notifications. [Full access and feedback details](INSTALL.md).
 
-插件以 trusted-worker 运行，需 workspace:read、agent:read、storage:own、settings:own、workspace:write、notifications:show。继承 Regia 的本地 CLI、工作区状态、机器人头像和可选状态文件读取。工作区写能力用于定位。带图撰写在明确点击后通过 osascript 调用系统服务，图片经标准输入传入，不联网代发。配对服务器默认关闭。
+Click **Beta** in the status bar. The shortcut inside Orca is **⌘⌥⇧B** on macOS or **Ctrl+Alt+Shift+B** on Windows. Select a lead under **Layout**. Dragging people changes the view without reassigning their work.
 
-右上角 ••• 可切换语言（跟随系统、简体中文、English）、主题、连线和反馈。默认深黑电蓝，另可选曜石黑配钛银冷白、深空蓝科技、石墨灰简约、极简白和原紫色。各层自动适宽，项目层只显示有项目来源的工作，聊天会话在「在做」查看。点击节点查看全部任务，调整布局可设置本机 Boss 头像。显示、主题、连线、统筹及排序分别保存在插件本机存储。
+## One panel, four questions
+
+| View | What you can do |
+| --- | --- |
+| Map | See the team hierarchy and active projects. Multiple workers on one project share a project card. Chats stay in Work. |
+| Work | See active people first, then inspect project names and elapsed time per thread. Switch between cards, compact rows and text. |
+| Review | Find open questions, then return to the original conversation when available. Opening a chat can restore a tab. Reply in Orca using the item number. |
+| Done | Check recent completed items. A finished worker alone does not count as a completed item. |
+
+Six themes, three line styles and a reduced-motion setting help you keep the panel readable at different widths. In the panel, press **1–4** to switch views, **B** to collapse and **F** to zoom.
+
+## Optional Mac desktop orb
+
+![Overview and Work in Beta Orb with fictional data](images/desktop.jpg)
+
+On Apple silicon running macOS 14 or later, you can install Beta Orb from **More → Desktop orb**. It requires Apple developer tools with Swift. The plugin compiles the [included Swift sources](companion) locally after you choose Install. Opening it is a separate choice. Skip it to keep using the entire sidebar. The companion is optional and currently Mac-only.
+
+Hover to preview tasks, hold to peek or click for a timed panel. Right-click the orb to choose 1–60 seconds, close on pointer exit or keep it open. When the Beta sidebar is visible, the desktop orb steps aside. Click **Open Orca** to request the same view. The menu bar β lets you show, hide or quit the companion.
+
+## 中文介绍
+
+**Beta 把项目分工、每条任务的耗时和需要你决定的问题，放进 Orca 的同一个侧栏。** 免费开源，支持中英文。
+
+在 Orca 的「设置 → 插件」搜索 Beta，核对发布者为 **a97652216-oss**。也可使用上方命令安装。请先查看[权限与使用说明](INSTALL.md)。插件会以你的系统账户运行本机代码。
+
+- **总览** 看谁在统筹、谁在执行。项目按仓库归并，普通对话留在「在做」。
+- **在做** 优先显示正在工作的负责人，每个项目单独计时。卡片、简洁和纯文字可以切换。
+- **待批** 集中查看尚未回答的问题。有来源时可以打开原对话，再按事项号答复。
+- **已完** 列出最近完成的事项。工作线程结束后，仍待验收的事项不会被计入已完。
+
+右上角「更多」可选择主题、语言和连线。点击底部 **Beta** 打开。Mac 可按 **⌘⌥⇧B**，Windows 可按 **Ctrl+Alt+Shift+B**。
+
+**桌面悬浮球可选。** Apple 芯片 Mac 需要 macOS 14 或以上版本，并安装含 Swift 的 Apple 开发工具。首次可选「稍后」，也可在「更多 → 桌面悬浮球」安装。安装后再决定是否打开。右键球体设置显示时长，默认显示 3 秒。打开 Beta 侧栏时，悬浮球会自动隐藏。
+
+## Feedback and credits
+
+Use **More → Feedback** to review text and screenshots before handing a draft to your mail app. Remove sensitive information first. Sending is up to you. You can also [report an issue on GitHub](https://github.com/a97652216-oss/beta-for-orca/issues).
+
+Maintained by 阿良Beta. Derived from [Regia by cryptosecco](https://github.com/cryptosecco/orca-regia-plugin). Independent community project. The images show the optional Mac companion with example data.
+
+## Technical reference
 
 ### The optional state file
 

@@ -1,0 +1,25 @@
+#orb-guide {
+  box-sizing:border-box; margin:8px 10px 4px; padding:10px 12px;
+  border:1px solid var(--riga); border-radius:var(--al-r-control);
+  background:linear-gradient(110deg,var(--pan2),var(--pan));
+  color:var(--testo2); font:12px/1.45 var(--al-font-sans); overflow-wrap:anywhere;
+}
+#orb-guide[hidden],#orb-guide [hidden] {display:none}
+#orb-guide header,#orb-guide .orb-buttons {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#orb-guide header {justify-content:space-between;color:var(--menta);font-size:11px}
+#orb-name {display:inline-flex;align-items:center;gap:6px}
+#orb-name:before {content:'';width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 32% 30%,var(--shine),var(--wire-run) 50%,var(--pan2));box-shadow:var(--aura)}
+#orb-free {color:var(--tenue)}
+#orb-heading {display:block;color:var(--testo);font-size:13px;margin:5px 0 2px}
+#orb-message,#orb-note {margin:0}
+#orb-note,#orb-guide[data-state=error] #orb-heading {color:var(--ambra)}
+#orb-guide .orb-buttons {margin-top:7px}
+#orb-guide button {min-height:28px;padding:4px 8px;font:inherit;border-radius:var(--al-r-chip);color:var(--testo2);text-align:center}
+#orb-guide button:hover {background:var(--sopra)}
+#orb-guide #orb-action {background:var(--menta);color:var(--bg);font-weight:600}
+#orb-guide #orb-action:hover {filter:brightness(1.08)}
+@container app (max-width:260px) {
+  #orb-guide {margin:6px 5px 3px;padding:8px;font-size:11.5px}
+  #orb-guide .orb-buttons {gap:4px}
+  #orb-guide button {padding-inline:6px}
+}

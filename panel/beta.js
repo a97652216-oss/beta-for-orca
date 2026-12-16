@@ -1,3 +1,5 @@
+import {installOrbGuide} from './orb.js'
+import { connectSidebar } from './sidebar.js'
 import {t as ui, bindLabels} from './locale.js'
 import {address,compose,formats,mime} from './draft.js'
 
@@ -51,6 +53,8 @@ $('pin').onclick=()=>{
 $('toggle').onclick=()=>show(document.body.classList.contains('folded'))
 $('zoom').onclick=enlarge
 api.plugin.on('beta.expand',()=>show(true))
+connectSidebar(api,()=>show(true))
+installOrbGuide(api,()=>show(true))
 document.documentElement.addEventListener('pointerleave',()=>{
   clearTimeout(timer)
   if (!pinned) timer=setTimeout(()=>{

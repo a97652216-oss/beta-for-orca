@@ -1,3 +1,19 @@
+# 1.0.0
+
+First community release. Bilingual team map, per-thread work, review and completion views. An optional Mac orb can be compiled from the bundled Swift sources. The sidebar and companion coordinate visibility and tab selection.
+
+# 0.9.8-beta.11
+
+修复局部遮挡导致的可见性误判。面板、标题栏、内容和底栏分别检查，任一区域仍可见时允许接收页签指令。
+
+A small overlap no longer hides the entire panel from the companion. Visibility is checked across several regions.
+
+# 0.9.8-beta.10
+
+在本机启用 Beta Orb 时，桌面插件通过自身存储发布可见状态。支持有时限的打开页签请求与回执，信号不包含任务或聊天内容。
+
+When Beta Orb is enabled locally, the desktop plugin publishes sidebar visibility in its own store. Time-limited tab requests and receipts contain no task or chat data.
+
 # 0.9.8-beta.9
 
 组织图只列真实项目，按项目归并线程。移除项目序号与排序前缀。聊天会话保留在「在做」。

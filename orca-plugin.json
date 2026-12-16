@@ -1,9 +1,10 @@
 {
   "manifestVersion": 2,
+  "publisher": "a97652216-oss",
   "id": "regia-beta",
   "name": "Beta · 组织与进程 / Team Map",
-  "version": "0.9.8-beta.9",
-  "description": "查看运行链路、待确认问题与完成记录，核对后可交给系统邮件撰写反馈。基于 Regia。 Bilingual team map, tasks, decisions and reviewed mail drafts.",
+  "version": "1.0.0",
+  "description": "按项目查看分工、在做任务、待批与交付，可选免费 Mac 悬浮球。 Track projects, active work, decisions and deliveries with an optional free Mac orb.",
   "author": {
     "name": "阿良Beta"
   },
@@ -163,6 +164,17 @@
     },
     {
       "kind": "notifications:show"
+    }
+  ],
+  "cover": {
+    "path": "images/cover.jpg",
+    "alt": "Beta for Orca with the optional Mac companion showing a sample team map"
+  },
+  "screenshots": [
+    {
+      "path": "images/desktop.jpg",
+      "alt": "Nova coordinates three projects while one task waits for a decision",
+      "caption": "Optional Mac companion · Overview and Work with sample data"
     }
   ]
 }

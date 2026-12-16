@@ -1,3 +1,4 @@
+import { orbAction, pluginKey } from './orbInstaller'
 import {pendingPrompts} from './board'
 // Il worker del plugin. Tiene il quadro aggiornato in tempo reale: giri di lettura che non si
 // sovrappongono, fatti partire dal tempo, dagli eventi di Orca e dai file che cambiano; a ogni giro
@@ -11,6 +12,7 @@ import {pendingPrompts} from './board'
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import { mailBridge } from './mail'
+import { sidebar } from './sidebar'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, leggiCliAGiri, leggiFoto, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, mandaScelta, memoriaCli, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
 import { botScelteDa, chiaveScelta, componi, corto, destinoScelte, fotoDi, messaggioScelta, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, scelteVive, serverLetto, serverSceltoDa, voceBarra, type FotoBot, type ParteCli } from './norma'
@@ -757,17 +759,20 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return testo === null ? { stato: 'manca' as const, nome: prova.registro, testo: '' } : { stato: 'pronto' as const, nome: prova.registro, testo }
   })
 
-  // This local install has its own plugin key. Never toggle an unrelated sidebar.
+  // Use the same package identity as the companion. Never toggle an unrelated sidebar.
   orca.panels.handle('beta.mail', mailBridge())
+  orca.panels.handle('beta.orb', input => orbAction(input))
+  const visibility = sidebar(orca, dip)
+  orca.panels.handle('beta.sidebar', visibility.pulse)
   orca.commands.register(COMANDO, async () => {
     try {
       const exe = eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria)
-      const result = JSON.parse(await dip.lancia(exe, ['plugin','open','local.regia-beta','--panel','beta','--json']))
+      const result = JSON.parse(await dip.lancia(exe, ['plugin','open',pluginKey,'--panel','beta','--json']))
       if (!result.ok) throw Error()
       orca.panels.post('beta.expand', {})
       return 'Beta · 组织与进程'
     } catch {
-      return '请在右侧栏选择 Beta。此快捷入口适用于本地目录安装。'
+      return '请在右侧栏选择 Beta。请确认当前工作区与插件已启用。'
     }
   })
 
@@ -778,6 +783,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   ferma = () => {
     viva = false
+    void visibility.stop()
     timer?.annulla()
     for (const occhio of occhi.values()) occhio.chiudi()
     occhi.clear()

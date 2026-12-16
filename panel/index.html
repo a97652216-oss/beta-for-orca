@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="./beta.css" />
     <link rel="stylesheet" href="./theme.css" />
     <link rel="stylesheet" href="./radar.css" />
+    <link rel="stylesheet" href="./orb.css" />
   </head>
   <body>
     <div class="app">
@@ -24,6 +25,18 @@
         <div class="fonti" id="fonti" aria-live="polite"></div>
       </header>
       <div class="avviso" id="avviso" role="status" hidden></div>
+      <aside id="orb-guide" aria-labelledby="orb-heading" hidden>
+        <header><span id="orb-name"></span><span id="orb-free"></span></header>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <strong id="orb-heading"></strong>
+          <p id="orb-message"></p>
+          <p id="orb-note" hidden></p>
+        </div>
+        <div class="orb-buttons">
+          <button id="orb-action" type="button" hidden></button>
+          <button id="orb-later" type="button"></button>
+        </div>
+      </aside>
       <main id="vista"><p class="scheletro">正在读取数据…</p></main>
       <div class="prova" id="prova"></div>
       <footer class="piede"><div class="scr"><b>#</b><span id="scr">加载中</span><i></i></div><span class="orol" id="orol"></span></footer>
@@ -32,6 +45,7 @@
       <header><strong>更多</strong><button id="more-close">关闭</button></header>
       <button id="lang-open" aria-haspopup="dialog">语言</button>
       <button id="theme-open" aria-haspopup="dialog">主题</button>
+      <button id="orb-open" type="button">桌面悬浮球</button>
       <button id="feedback">反馈</button>
       <details id="shortcut-help">
         <summary>设置与快捷键</summary>

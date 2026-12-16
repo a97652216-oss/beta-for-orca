@@ -1,6 +1,7 @@
 // Translate interface literals only. Agent names, conversations, tasks, quotes
 // and filenames are interpolated after translation, never searched for labels.
 const labels={
+'桌面悬浮球':'Desktop orb',
 'Orca 应用内打开 Beta（非系统全局）':'Open Beta in Orca only (not system-wide)',
 "设置与快捷键":"Settings & shortcuts",
 "快捷启动与按键":"Quick launch and keys",
