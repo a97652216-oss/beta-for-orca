@@ -31,6 +31,7 @@ final class Model:ObservableObject {
     @Published var compact=true
     @Published var pinned=false
     @Published var orbHovered=false
+    @Published var orbTucked=false
     @Published var warning=""
     @Published var gesture=L("点击展开","Click to open")
     var pin:()->Void = {}
@@ -53,7 +54,8 @@ struct Orb:View {
     @State private var pulse=false
     var animated:Bool {!reduce && !model.offline && (!model.s.live.isEmpty || !model.s.issues.isEmpty)}
     var activeOpacity:Double {
-        (model.orbHovered || !model.s.issues.isEmpty || model.pinned) ? 0.98 : 0.48
+        if model.orbHovered || !model.s.issues.isEmpty || model.pinned { return 0.98 }
+        return model.orbTucked ? 0.34 : 0.62
     }
     var body:some View {
         let color=model.accent

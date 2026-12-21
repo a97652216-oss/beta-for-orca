@@ -51,8 +51,9 @@ final class HoverPanel:NSPanel {
     let model=Model()
     var orb:HoverPanel!,sheet:HoverPanel!,item:NSStatusItem!
     let hit=Hit()
-    var pending:Timer?, poll:Timer?, holdTimer:Timer?, deadline:Timer?, visibilityTimer:Timer?
+    var pending:Timer?, poll:Timer?, holdTimer:Timer?, deadline:Timer?, visibilityTimer:Timer?, tuckTimer:Timer?
     var settings=Preferences()
+    var tucked=false
     let signal=SidebarSignal()
     var opening:OpenRequest?,attempts=0,busyCommand=false
     var held=false, sidebar=false
@@ -116,6 +117,8 @@ final class HoverPanel:NSPanel {
     func snap(_ animated:Bool = false){
         let f=(orb.screen ?? NSScreen.main)?.visibleFrame
         guard let f else{return}
+        tucked=false
+        model.orbTucked=false
         let origin=dock(orb.frame,in:f)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -127,6 +130,55 @@ final class HoverPanel:NSPanel {
             orb.setFrameOrigin(origin)
         }
         UserDefaults.standard.set(NSStringFromPoint(origin),forKey:"dock")
+        if settings.edgeTuck && !visible && !hover { scheduleTuck(1.6) }
+    }
+    func scheduleTuck(_ delay:Double = 1.6){
+        tuckTimer?.invalidate();tuckTimer=nil
+        guard settings.edgeTuck,!isolated else{return}
+        tuckTimer=Timer.scheduledTimer(withTimeInterval:delay,repeats:false){[weak self] _ in
+            DispatchQueue.main.async {
+                guard let c=self,c.settings.edgeTuck,!c.visible,!c.hover,c.hit.down==nil,!c.model.pinned else{return}
+                c.applyTuck(true)
+            }
+        }
+    }
+    func untuck(_ animated:Bool = true){
+        tuckTimer?.invalidate();tuckTimer=nil
+        guard tucked else{return}
+        tucked=false
+        model.orbTucked=false
+        let f=(orb.screen ?? NSScreen.main)?.visibleFrame
+        guard let f else{return}
+        let origin=dock(orb.frame,in:f)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.20
+                ctx.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                orb.animator().setFrameOrigin(origin)
+            }
+        } else {
+            orb.setFrameOrigin(origin)
+        }
+    }
+    func applyTuck(_ animated:Bool = true){
+        let f=(orb.screen ?? NSScreen.main)?.visibleFrame
+        guard let f else{return}
+        let base=dock(orb.frame,in:f)
+        let peek:CGFloat = 18
+        let isLeft = orb.frame.midX < f.midX
+        let tuckedX = isLeft ? (f.minX - orb.frame.width + peek) : (f.maxX - peek)
+        tucked=true
+        model.orbTucked=true
+        let target=NSPoint(x:tuckedX,y:base.y)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.26
+                ctx.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
+                orb.animator().setFrameOrigin(target)
+            }
+        } else {
+            orb.setFrameOrigin(target)
+        }
     }
     @objc func sheetMoved(){
         if model.pinned && sheet.isVisible {
@@ -147,7 +199,10 @@ final class HoverPanel:NSPanel {
     func cancel(){pending?.invalidate();pending=nil}
     func entered(_ p:HoverPanel) {
         cancel()
-        if p === orb { model.orbHovered = true }
+        if p === orb {
+            model.orbHovered = true
+            untuck(true)
+        }
         guard p === orb,allowed,settings.hover,settings.style != .hold,!held,!visible,hit.down==nil else{return}
         pending=Timer.scheduledTimer(withTimeInterval:0.32,repeats:false){[weak self] _ in
             DispatchQueue.main.async {
@@ -158,7 +213,10 @@ final class HoverPanel:NSPanel {
     }
     func left(){
         cancel()
-        if !hover { model.orbHovered = false }
+        if !hover {
+            model.orbHovered = false
+            if settings.edgeTuck && !visible && !model.pinned { scheduleTuck(1.4) }
+        }
         guard visible,opening==nil,!model.pinned,!held,hit.down==nil,model.compact || settings.style == .leave || settings.style == .stay else{return}
         pending=Timer.scheduledTimer(withTimeInterval:0.8,repeats:false){[weak self] _ in
             DispatchQueue.main.async {
@@ -189,7 +247,11 @@ final class HoverPanel:NSPanel {
         if isolated{simulated=false;return}
         sheet.isMovableByWindowBackground=false
         sheet.orderOut(nil)
-        if allowed && !orb.isVisible {orb.orderFrontRegardless()}
+        if allowed && !orb.isVisible {
+            orb.orderFrontRegardless()
+            untuck(false)
+            if settings.edgeTuck { scheduleTuck(1.5) }
+        }
         item.menu=menu()
     }
     func select(_ n:Int){

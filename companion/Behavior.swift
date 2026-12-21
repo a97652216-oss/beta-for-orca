@@ -18,16 +18,19 @@ struct Preferences {
     var hover:Bool
     var hidden:Bool
     var sync:Bool
+    var edgeTuck:Bool
     init(_ d:UserDefaults = .standard) {
         style=Style(rawValue:d.string(forKey:"mode") ?? "") ?? .timed
         seconds=min(60,max(1,d.object(forKey:"seconds") as? Int ?? 1))
         hover=d.object(forKey:"hover") as? Bool ?? true
         sync=d.object(forKey:"syncSidebar") as? Bool ?? true
+        edgeTuck=d.object(forKey:"edgeTuck") as? Bool ?? true
         hidden=d.bool(forKey:"hidden")
     }
     func save(_ d:UserDefaults = .standard) {
         d.set(style.rawValue,forKey:"mode");d.set(seconds,forKey:"seconds")
         d.set(hover,forKey:"hover");d.set(hidden,forKey:"hidden");d.set(sync,forKey:"syncSidebar")
+        d.set(edgeTuck,forKey:"edgeTuck")
     }
 }
 final class SidebarSignal {
@@ -163,6 +166,13 @@ final class SidebarSignal {
         if visible {closePanel()}
     }
     @objc func togglePreview(){settings.hover.toggle();saveChanges()}
+    @objc func toggleEdgeTuck(){
+        settings.edgeTuck.toggle();settings.save()
+        if allowed {
+            if settings.edgeTuck { scheduleTuck(1.2) } else { untuck(true) }
+        }
+        item.menu=menu()
+    }
     @objc func toggleSync(){
         settings.sync.toggle();signal.enable(settings.sync || opening != nil)
         saveChanges()
@@ -201,6 +211,8 @@ final class SidebarSignal {
         duration.submenu=durations
         let preview=m.addItem(withTitle:L("悬停预览","Hover preview"),action:#selector(togglePreview),keyEquivalent:"")
         preview.target=self;preview.state=settings.hover ? .on:.off
+        let tuck=m.addItem(withTitle:L("贴边隐藏（留小角）","Edge tuck (peek corner)"),action:#selector(toggleEdgeTuck),keyEquivalent:"")
+        tuck.target=self;tuck.state=settings.edgeTuck ? .on:.off
         let sync=m.addItem(withTitle:L("打开 Beta Hub 侧栏时隐藏","Hide when Beta Hub sidebar opens"),action:#selector(toggleSync),keyEquivalent:"")
         sync.target=self;sync.state=settings.sync ? .on:.off
     }

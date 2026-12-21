@@ -1572,7 +1572,8 @@ export class ReviewService {
     const itemIds = Array.isArray(raw.itemIds) ? raw.itemIds.filter((x): x is string => typeof x === 'string') : undefined
     const rawRecipient = typeof raw.recipient === 'string' ? raw.recipient.trim() : 'copy_only'
     const state = await this.getState({ forceScan: false })
-    const recipient = rawRecipient === 'auto' ? 'bot:白老板 ·  总调度' : rawRecipient
+    const recipient = rawRecipient === 'auto' ? 'bot:60a8e444-992f-43ac-96e5-0d496b60560f' : rawRecipient
+    const recipientLabel = recipient === 'bot:60a8e444-992f-43ac-96e5-0d496b60560f' ? 'bot:白老板 ·  总调度' : recipient
     const markdown = exportDecisionsMarkdown(state.items, this.now(), itemIds)
 
     const stamp = new Date(this.now()).toISOString().replace(/[-:T]/g, '').slice(0, 14)
@@ -1591,13 +1592,14 @@ export class ReviewService {
       }
     }
     if (!this.deps.execCli) {
-      return { ok: true, dispatched: false, recipient, feedbackPath, markdown, message: '当前环境无 Orca CLI，已落盘并可一键复制。' }
+      return { ok: true, dispatched: false, recipient: recipientLabel, feedbackPath, markdown, message: '当前环境无 Orca CLI，已落盘并可一键复制。' }
     }
     try {
       const out = await this.deps.execCli([
         'orchestration', 'send',
         '--to', recipient,
         '--type', 'handoff',
+        '--delivery', 'immediate',
         '--subject', `Boss 审稿返修包（${stamp}）`,
         '--body-file', feedbackPath
       ])
@@ -1605,20 +1607,20 @@ export class ReviewService {
       return {
         ok: true,
         dispatched: true,
-        recipient,
+        recipient: recipientLabel,
         ...(m ? { messageId: m[1] } : {}),
         feedbackPath,
         markdown,
-        message: m ? `已真实发送给 ${recipient}（${m[1]}）` : `已发送给 ${recipient} 并落盘。`
+        message: m ? `已真实发送给 ${recipientLabel}（${m[1]}）` : `已发送给 ${recipientLabel} 并落盘。`
       }
     } catch (err) {
       return {
         ok: false,
         dispatched: false,
-        recipient,
+        recipient: recipientLabel,
         feedbackPath,
         markdown,
-        message: `发送失败（已保底落盘 ${feedbackPath}）：${String((err as Error)?.message ?? err).slice(0, 120)}`
+        message: `发送失败（已保底落盘 ${feedbackPath}）：${String((err as Error)?.message ?? err).slice(0, 160)}`
       }
     }
   }

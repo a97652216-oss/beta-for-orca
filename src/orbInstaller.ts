@@ -27,12 +27,12 @@ export type Result = {
 }
 export const COMPANION_VERSION = "1.0.8"
 export const companionHashes: Record<string, string> = {
-  "Behavior.swift": "bc1be716119f7741b8029528d8808a2dc9ab7521a914e6648acd720e58aa2fd4",
-  "Controller.swift": "8ede57b0e2bd8ed4a359f79f28f2d020adcfbccf483562d383033f361df43d38",
+  "Behavior.swift": "a64d7f3dd8bed7c688829ba7cf3e9410279f1b69f05b47008332a71a13a3052d",
+  "Controller.swift": "422a5d10fa5d4723caceaa6105d4e089ed6f9a59d7ae2125bb13929ef56b4289",
   "Feed.swift": "f1e3f7a9c1ada2ab0ae5bbd03536b3394a40ee2681865b0c1933c7061f213684",
   "Info.plist": "1dc66a5196c0799c0ce0186847eb1fa7829b2c90c8b3b6b5f65a5125edb19ef3",
   "Open.swift": "6222bfe098501326371fe1277587c8f88e5d370ae4bf39d8f2309ab2b3013da5",
-  "Panel.swift": "145ef67c7dd11a188e8741501c623991fa7a779d66d7cbedd44e8064f43e6544",
+  "Panel.swift": "145c810c2f5124045dfbeaa0c9e3765c1809b1104b63cb4ed6d5d5bcb2fb5001",
   "TeamMap.swift": "85d60f0e205e83e2f115c23e48c3850e8c5de02e34ed4b1b63f791b8a10b2c94",
   "main.swift": "dbb8506a35db976438acb0d91da00e0f9dfbed3b044469314783934115345fe0"
 }
