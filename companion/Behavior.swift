@@ -117,7 +117,7 @@ final class SidebarSignal {
     }
     func finishPress(_ moved:Bool){
         holdTimer?.invalidate();holdTimer=nil
-        if moved {held=false;snap();return}
+        if moved {held=false;snap(true);return}
         if held {held=false;closePanel();return}
         if settings.style != .hold {toggle()}
     }

@@ -890,11 +890,13 @@ export function createReviewController(transport, opts = {}) {
   async function submitDecision(status, note, advance = false) {
     const cur = itemsList().find((x) => x.id === state.selectedId)
     if (!cur) return
+    const isReject = status === 'needs_work'
+    const shouldAdvance = (advance && state.autoNext) || isReject
     // Compute next item BEFORE status update removes cur from unreviewed list (prevents index jump)
     const poolBefore = filteredItems()
     const curIdx = poolBefore.findIndex((x) => x.id === cur.id)
     const nextCandidateId =
-      advance && state.autoNext && curIdx >= 0
+      shouldAdvance && curIdx >= 0
         ? (poolBefore[curIdx + 1]?.id || poolBefore[curIdx - 1]?.id || '')
         : ''
     state.undoStack.push({
@@ -915,10 +917,26 @@ export function createReviewController(transport, opts = {}) {
         note: String(note ?? ''),
         versionKey: cur.versionKey
       })
-      if (advance && state.autoNext) state.selectedId = nextCandidateId
+      if (shouldAdvance) state.selectedId = nextCandidateId
+      // If rejecting from 'all' or 'needs_work' with no next candidate, still move off the rejected item
+      if (isReject && state.selectedId === cur.id) state.selectedId = nextCandidateId || ''
       updateData(next, { force: false })
-      const label = status === 'needs_work' ? '已打回' : status === 'take' ? '已通过' : '已保存'
-      setNotice(advance && state.autoNext && nextCandidateId ? `${label}，已切到下一条（⌘Z 可撤销）。` : `${label}（可在筛选中随时查看）。`)
+      const label = isReject ? '已打回' : status === 'take' ? '已通过' : '已保存'
+      let extra = ''
+      if (isReject && transport.sendFeedback) {
+        try {
+          const fb = await transport.sendFeedback({ itemIds: [cur.id], recipient: 'bot:白老板 ·  总调度' })
+          if (fb?.dispatched) extra = ` · 已直发返修包 (${fb.messageId || 'OK'})`
+          else if (fb?.feedbackPath) extra = ` · 返修包已落盘（${fb.message || '未派发'}）`
+        } catch {
+          extra = ' · 返修包自动发送失败，可在右上角手动发送'
+        }
+      }
+      setNotice(
+        shouldAdvance && nextCandidateId
+          ? `${label}，已切到下一条${extra}（⌘Z 可撤销）。`
+          : `${label}${extra}（可在「打回」或筛选中随时查看）。`
+      )
     } catch {
       setNotice('保存失败，请重试。')
     }
@@ -1027,10 +1045,9 @@ export function createReviewController(transport, opts = {}) {
       try {
         const res = await transport.saveCrop({ itemId, side, normRect, pxRect, dataUrl, note, timecode })
         if (res?.state) {
-          state.cropMode = false
           state.highlightCropId = res.crop?.id || ''
           updateData(res.state, { force: true })
-          setNotice(`已保存 #${res.crop?.idx || ''} 裁剪图到 UI-反馈包/crops/`)
+          setNotice(`已保存 #${res.crop?.idx || ''} 裁剪图（框选批注保持开启，可继续框选；按 Esc 或再点按钮关闭）。`)
         }
         bg.remove()
       } catch (err) {
@@ -1949,7 +1966,7 @@ export function createReviewController(transport, opts = {}) {
       void submitDecision('skip', noteEl?.value || '', true)
     } else if (k === 'r' && cur) {
       ev.preventDefault()
-      void submitDecision('needs_work', noteEl?.value || '', false)
+      void submitDecision('needs_work', noteEl?.value || '', true)
     } else if (ev.key === 'ArrowDown' || k === 'j') {
       ev.preventDefault()
       moveSelection(1)

@@ -402,7 +402,7 @@ test('review: HTTP server enforces token, Range 206/416 video streaming, crops, 
 
 test('review: 1.1.1 manifest, opt-in default quiet, narrow CSS height fix, 4-tab nav & 35-workspace overview', async () => {
   const manifest = JSON.parse(await readFile(join(rootDir, 'orca-plugin.json'), 'utf8'))
-  assert.equal(manifest.version, '1.1.9')
+  assert.equal(manifest.version, '1.2.0')
   assert.equal(manifest.publisher, 'a97652216-oss')
   assert.equal(manifest.id, 'regia-beta')
   const keys = manifest.contributes.settings.map((s: any) => s.key)

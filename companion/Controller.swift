@@ -112,11 +112,19 @@ final class HoverPanel:NSPanel {
         snap()
         if sheet.isVisible {position()}
     }
-    func snap(){
+    func snap(_ animated:Bool = false){
         let f=(orb.screen ?? NSScreen.main)?.visibleFrame
         guard let f else{return}
         let origin=dock(orb.frame,in:f)
-        orb.setFrameOrigin(origin)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                ctx.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                orb.animator().setFrameOrigin(origin)
+            }
+        } else {
+            orb.setFrameOrigin(origin)
+        }
         UserDefaults.standard.set(NSStringFromPoint(origin),forKey:"dock")
     }
     func position(){
@@ -126,6 +134,7 @@ final class HoverPanel:NSPanel {
     func cancel(){pending?.invalidate();pending=nil}
     func entered(_ p:HoverPanel) {
         cancel()
+        if p === orb { model.orbHovered = true }
         guard p === orb,allowed,settings.hover,settings.style != .hold,!held,!visible,hit.down==nil else{return}
         pending=Timer.scheduledTimer(withTimeInterval:0.32,repeats:false){[weak self] _ in
             DispatchQueue.main.async {
@@ -136,6 +145,7 @@ final class HoverPanel:NSPanel {
     }
     func left(){
         cancel()
+        if !hover { model.orbHovered = false }
         guard visible,opening==nil,!model.pinned,!held,hit.down==nil,model.compact || settings.style == .leave || settings.style == .stay else{return}
         pending=Timer.scheduledTimer(withTimeInterval:0.8,repeats:false){[weak self] _ in
             DispatchQueue.main.async {

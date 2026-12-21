@@ -5,6 +5,23 @@ let workingGold=Color(red:1,green:0.815,blue:0.443), decisionColor=Color(red:1,g
 let faultColor=Color(red:1,green:0.40,blue:0.44), subtle=Color(red:0.69,green:0.76,blue:0.85)
 let surface=Color(red:0.032,green:0.055,blue:0.091)
 let labels=[L("总览","Overview"),L("在做","Work"),L("待批","Review"),L("已完","Done")]
+struct VisualEffect:NSViewRepresentable {
+    var material:NSVisualEffectView.Material = .hudWindow
+    var blending:NSVisualEffectView.BlendingMode = .behindWindow
+    func makeNSView(context:Context)->NSVisualEffectView {
+        let v=NSVisualEffectView()
+        v.material=material
+        v.blendingMode=blending
+        v.state = .active
+        v.isEmphasized=true
+        return v
+    }
+    func updateNSView(_ v:NSVisualEffectView,context:Context){
+        v.material=material
+        v.blendingMode=blending
+        v.state = .active
+    }
+}
 final class Model:ObservableObject {
     @Published var s=Snapshot()
     @Published var stamp:Date?=nil
@@ -13,6 +30,7 @@ final class Model:ObservableObject {
     @Published var tab=0
     @Published var compact=true
     @Published var pinned=false
+    @Published var orbHovered=false
     @Published var warning=""
     @Published var gesture=L("点击展开","Click to open")
     var pin:()->Void = {}
@@ -34,19 +52,34 @@ struct Orb:View {
     @Environment(\.accessibilityReduceMotion) var reduce
     @State private var pulse=false
     var animated:Bool {!reduce && !model.offline && (!model.s.live.isEmpty || !model.s.issues.isEmpty)}
+    var activeOpacity:Double {
+        (model.orbHovered || !model.s.issues.isEmpty || model.pinned) ? 0.98 : 0.48
+    }
     var body:some View {
         let color=model.accent
+        let rim=LinearGradient(colors:[.white.opacity(0.68),color.opacity(0.45),.white.opacity(0.18)],startPoint:.topLeading,endPoint:.bottomTrailing)
         ZStack {
-            Circle().fill(RadialGradient(colors:[color.opacity(0.68),Color(red:0.039,green:0.13,blue:0.28),surface],center:.topLeading,startRadius:0,endRadius:48))
-                .overlay(Circle().stroke(color.opacity(0.74),lineWidth:1))
-                .frame(width:42,height:42)
-                .shadow(color:color.opacity(animated && pulse ? 0.68 : 0.2),radius:animated && pulse ? 5 : 2)
-            Circle().trim(from:0.08,to:0.88).stroke(color,style:StrokeStyle(lineWidth:1.8,lineCap:.round,dash:[21,5,3,5])).frame(width:49,height:49).rotationEffect(.degrees(56))
-            Text(model.offline ? "–" : "β").font(.system(size:26,weight:.semibold,design:.rounded)).foregroundStyle(.white).offset(y:-1)
+            Circle()
+                .fill(.clear)
+                .background(VisualEffect(material:.hudWindow,blending:.behindWindow).clipShape(Circle()))
+                .overlay(Circle().fill(Color.white.opacity(model.orbHovered ? 0.18 : 0.11)))
+                .overlay(Circle().stroke(rim,lineWidth:1.15))
+                .frame(width:44,height:44)
+                .shadow(color:.black.opacity(0.28),radius:animated && pulse ? 6 : 3,y:1)
+            Circle()
+                .fill(RadialGradient(colors:[.white.opacity(model.orbHovered ? 0.92 : 0.78),color.opacity(0.22)],center:.center,startRadius:0,endRadius:12))
+                .frame(width:24,height:24)
+                .overlay(Circle().stroke(.white.opacity(0.45),lineWidth:0.8))
+            Text(model.offline ? "–" : "β")
+                .font(.system(size:14,weight:.bold,design:.rounded))
+                .foregroundStyle(Color(red:0.06,green:0.10,blue:0.18))
             if !model.offline && !model.s.live.isEmpty {badge(model.s.live.count,ice).offset(x:-18,y:18)}
             if !model.offline && !model.s.inbox.isEmpty {badge(model.s.inbox.count,amber).offset(x:18,y:-18)}
             if !model.offline && !model.s.issues.isEmpty {Circle().fill(faultColor).frame(width:8,height:8).offset(x:-18,y:-18)}
         }.frame(width:62,height:62)
+        .opacity(activeOpacity)
+        .scaleEffect(model.orbHovered ? 1.06 : 1.0)
+        .animation(reduce ? nil : .spring(response:0.26,dampingFraction:0.78),value:model.orbHovered)
         .onAppear{withAnimation(.easeInOut(duration:1.35).repeatForever(autoreverses:true)){pulse=true}}
         .accessibilityElement(children:.ignore).accessibilityLabel("Beta Hub · "+model.hint)
     }
@@ -131,8 +164,16 @@ struct Deck:View {
             }
         }.font(.system(size:12)).padding(14).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .foregroundStyle(.white)
-        .background(RadialGradient(colors:[Color(red:0.075,green:0.17,blue:0.29),surface],center:.topLeading,startRadius:0,endRadius:280),in:RoundedRectangle(cornerRadius:20,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).stroke(ice.opacity(0.37),lineWidth:1))
+        .background(
+            ZStack {
+                VisualEffect(material:.hudWindow,blending:.behindWindow)
+                RoundedRectangle(cornerRadius:22,style:.continuous).fill(surface.opacity(0.46))
+            }.clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius:22,style:.continuous)
+                .stroke(LinearGradient(colors:[.white.opacity(0.32),ice.opacity(0.28),.white.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
+        )
         .padding(1).environment(\.colorScheme,.dark)
     }
     func indicator(_ color:Color,_ title:String,_ n:Int)->some View {
