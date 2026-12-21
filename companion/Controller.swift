@@ -7,7 +7,7 @@ func dock(_ rect:NSRect, in frame:NSRect)->NSPoint {
                    y:min(max(space.minY,rect.minY),space.maxY-rect.height))
 }
 func sheetFrame(_ ball:NSRect,_ frame:NSRect,compact:Bool)->NSRect {
-    let w=min(compact ? 319.0 : 369.0,frame.width-84),h=min(compact ? 243.0 : 474.0,frame.height-22)
+    let w=min(compact ? 302.0 : 334.0,frame.width-84),h=min(compact ? 222.0 : 416.0,frame.height-22)
     let x=ball.midX < frame.midX ? ball.maxX+7:ball.minX-7-w
     return NSRect(x:min(frame.maxX-w-5,max(x,frame.minX+5)),y:min(frame.maxY-h-10,max(frame.minY+10,ball.midY-h/2)),width:w,height:h)
 }
@@ -80,7 +80,7 @@ final class HoverPanel:NSPanel {
         model.openBeta={ [weak self] in self?.openPlugin() }
         model.openBot={ [weak self] member in self?.openBot(member) }
         orb=panel(NSSize(width:62,height:62));orb.title="Beta Orb"
-        sheet=panel(NSSize(width:369,height:474));sheet.title="Beta Hub"
+        sheet=panel(NSSize(width:334,height:416));sheet.title="Beta Hub"
         let parent=NSView(frame:orb.contentView!.bounds)
         let content=NSHostingView(rootView:Orb(model:model));content.frame=parent.bounds
         parent.addSubview(content);hit.frame=parent.bounds;hit.owner=self;parent.addSubview(hit)
@@ -99,6 +99,7 @@ final class HoverPanel:NSPanel {
         item.button?.title="β";item.button?.font=NSFont.systemFont(ofSize:16,weight:.semibold)
         setupBehavior()
         NotificationCenter.default.addObserver(self,selector:#selector(screenChange),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(sheetMoved),name:NSWindow.didMoveNotification,object:sheet)
         if allowed && !model.busy {reload(true)}
         poll=Timer.scheduledTimer(withTimeInterval:12,repeats:true){[weak self] _ in
             DispatchQueue.main.async {
@@ -127,9 +128,21 @@ final class HoverPanel:NSPanel {
         }
         UserDefaults.standard.set(NSStringFromPoint(origin),forKey:"dock")
     }
+    @objc func sheetMoved(){
+        if model.pinned && sheet.isVisible {
+            UserDefaults.standard.set(NSStringFromPoint(sheet.frame.origin),forKey:"pinnedOrigin")
+        }
+    }
     func position(){
         guard let screen=orb.screen ?? NSScreen.main else{return}
-        sheet.setFrame(sheetFrame(orb.frame,screen.visibleFrame,compact:model.compact),display:true)
+        var target=sheetFrame(orb.frame,screen.visibleFrame,compact:model.compact)
+        if model.pinned && !model.compact,let stored=UserDefaults.standard.string(forKey:"pinnedOrigin"){
+            let saved=NSPointFromString(stored)
+            if NSScreen.screens.contains(where:{$0.visibleFrame.contains(NSPoint(x:saved.x+80,y:saved.y+80))}) {
+                target.origin=saved
+            }
+        }
+        sheet.setFrame(target,display:true)
     }
     func cancel(){pending?.invalidate();pending=nil}
     func entered(_ p:HoverPanel) {
@@ -171,7 +184,14 @@ final class HoverPanel:NSPanel {
         if settings.hidden {settings.hidden=false;settings.save()}
         if visible && !model.compact {closePanel()} else {present(false)}
     }
-    func closePanel(){cancel();stopTimers();held=false;model.pinned=false;if isolated{simulated=false;return};sheet.orderOut(nil);item.menu=menu()}
+    func closePanel(){
+        cancel();stopTimers();held=false;model.pinned=false
+        if isolated{simulated=false;return}
+        sheet.isMovableByWindowBackground=false
+        sheet.orderOut(nil)
+        if allowed && !orb.isVisible {orb.orderFrontRegardless()}
+        item.menu=menu()
+    }
     func select(_ n:Int){
         model.tab=n
         if n==3 && !archiveLoaded || n==2 && Date().timeIntervalSince(lastItems)>10 {reload(true)}

@@ -1567,11 +1567,12 @@ export class ReviewService {
     return state
   }
 
-  async sendFeedbackBundle(input: unknown): Promise<{ ok: boolean; dispatched: boolean; messageId?: string; feedbackPath: string; markdown: string; message: string }> {
+  async sendFeedbackBundle(input: unknown): Promise<{ ok: boolean; dispatched: boolean; recipient?: string; messageId?: string; feedbackPath: string; markdown: string; message: string }> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const itemIds = Array.isArray(raw.itemIds) ? raw.itemIds.filter((x): x is string => typeof x === 'string') : undefined
-    const recipient = typeof raw.recipient === 'string' ? raw.recipient.trim() : 'copy_only'
+    const rawRecipient = typeof raw.recipient === 'string' ? raw.recipient.trim() : 'copy_only'
     const state = await this.getState({ forceScan: false })
+    const recipient = rawRecipient === 'auto' ? 'bot:白老板 ·  总调度' : rawRecipient
     const markdown = exportDecisionsMarkdown(state.items, this.now(), itemIds)
 
     const stamp = new Date(this.now()).toISOString().replace(/[-:T]/g, '').slice(0, 14)
@@ -1590,7 +1591,7 @@ export class ReviewService {
       }
     }
     if (!this.deps.execCli) {
-      return { ok: true, dispatched: false, feedbackPath, markdown, message: '当前环境无 Orca CLI，已落盘并可一键复制。' }
+      return { ok: true, dispatched: false, recipient, feedbackPath, markdown, message: '当前环境无 Orca CLI，已落盘并可一键复制。' }
     }
     try {
       const out = await this.deps.execCli([
@@ -1604,6 +1605,7 @@ export class ReviewService {
       return {
         ok: true,
         dispatched: true,
+        recipient,
         ...(m ? { messageId: m[1] } : {}),
         feedbackPath,
         markdown,
@@ -1613,6 +1615,7 @@ export class ReviewService {
       return {
         ok: false,
         dispatched: false,
+        recipient,
         feedbackPath,
         markdown,
         message: `发送失败（已保底落盘 ${feedbackPath}）：${String((err as Error)?.message ?? err).slice(0, 120)}`

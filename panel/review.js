@@ -145,18 +145,40 @@ export function createReviewController(transport, opts = {}) {
   let lastRenderSig = ''
   let destroyed = false
   let noticeTimer = null
+  let lastFeedbackMd = ''
 
-  function setNotice(msg) {
+  function setNotice(msg, ttl = 4500, copyMd = '') {
     state.notice = msg || ''
+    if (copyMd) lastFeedbackMd = copyMd
     clearTimeout(noticeTimer)
     const el = root?.querySelector('.rv-notice')
-    if (el) el.textContent = state.notice
+    if (el) {
+      el.textContent = ''
+      if (state.notice) {
+        const span = document.createElement('span')
+        span.textContent = state.notice
+        el.append(span)
+        if (copyMd && navigator.clipboard?.writeText) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'rv-mini-btn'
+          btn.style.marginLeft = '8px'
+          btn.textContent = '复制 MD'
+          btn.onclick = () => {
+            void navigator.clipboard.writeText(lastFeedbackMd).then(() => {
+              btn.textContent = '已复制 ✓'
+            })
+          }
+          el.append(btn)
+        }
+      }
+    }
     if (msg) {
       noticeTimer = setTimeout(() => {
         state.notice = ''
         const n = root?.querySelector('.rv-notice')
         if (n) n.textContent = ''
-      }, 4200)
+      }, ttl)
     }
   }
 
@@ -923,19 +945,25 @@ export function createReviewController(transport, opts = {}) {
       updateData(next, { force: false })
       const label = isReject ? '已打回' : status === 'take' ? '已通过' : '已保存'
       let extra = ''
+      let fbMd = ''
+      let fbOk = false
       if (isReject && transport.sendFeedback) {
         try {
-          const fb = await transport.sendFeedback({ itemIds: [cur.id], recipient: 'bot:白老板 ·  总调度' })
-          if (fb?.dispatched) extra = ` · 已直发返修包 (${fb.messageId || 'OK'})`
-          else if (fb?.feedbackPath) extra = ` · 返修包已落盘（${fb.message || '未派发'}）`
+          const fb = await transport.sendFeedback({ itemIds: [cur.id], recipient: 'auto' })
+          fbMd = fb?.markdown || ''
+          fbOk = Boolean(fb?.dispatched)
+          if (fb?.dispatched) extra = ` · 已回传 ${fb.recipient || '白老板'} (${fb.messageId || 'OK'})`
+          else if (fb?.feedbackPath) extra = ` · 已保存 MD（${fb.message || '未派发'}）`
         } catch {
-          extra = ' · 返修包自动发送失败，可在右上角手动发送'
+          extra = ' · 返修包自动回传失败，请手动点复制 MD 或右上角返修包'
         }
       }
       setNotice(
         shouldAdvance && nextCandidateId
           ? `${label}，已切到下一条${extra}（⌘Z 可撤销）。`
-          : `${label}${extra}（可在「打回」或筛选中随时查看）。`
+          : `${label}${extra}（可在「打回」或筛选中随时查看）。`,
+        isReject ? 9500 : 4500,
+        isReject ? fbMd : ''
       )
     } catch {
       setNotice('保存失败，请重试。')

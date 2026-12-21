@@ -136,6 +136,16 @@ final class SidebarSignal {
     func pin(){
         model.pinned.toggle()
         cancel();arm()
+        if !isolated {
+            sheet.isMovableByWindowBackground = model.pinned
+            if model.pinned {
+                orb.orderOut(nil)
+                position()
+            } else if allowed {
+                orb.orderFrontRegardless()
+            }
+            item.menu=menu()
+        }
         if !model.pinned {left()}
     }
     @objc func setMode(_ entry:NSMenuItem){

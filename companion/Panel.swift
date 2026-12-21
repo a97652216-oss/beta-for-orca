@@ -162,19 +162,19 @@ struct Deck:View {
                     Button(action:m.openBeta){Label(L("打开 Orca","Open Orca"),systemImage:"arrow.up.forward.square")}.buttonStyle(.plain).foregroundStyle(ice)
                 }
             }
-        }.font(.system(size:12)).padding(14).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        }.font(.system(size:12)).padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .foregroundStyle(.white)
         .background(
             ZStack {
                 VisualEffect(material:.hudWindow,blending:.behindWindow)
-                RoundedRectangle(cornerRadius:22,style:.continuous).fill(surface.opacity(0.46))
-            }.clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
+                RoundedRectangle(cornerRadius:20,style:.continuous).fill(surface.opacity(0.46))
+            }.clipShape(RoundedRectangle(cornerRadius:20,style:.continuous))
         )
         .overlay(
-            RoundedRectangle(cornerRadius:22,style:.continuous)
-                .stroke(LinearGradient(colors:[.white.opacity(0.32),ice.opacity(0.28),.white.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
+            RoundedRectangle(cornerRadius:20,style:.continuous)
+                .strokeBorder(LinearGradient(colors:[.white.opacity(0.36),ice.opacity(0.30),.white.opacity(0.12)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
         )
-        .padding(1).environment(\.colorScheme,.dark)
+        .padding(2).environment(\.colorScheme,.dark)
     }
     func indicator(_ color:Color,_ title:String,_ n:Int)->some View {
         HStack(spacing:4) {
