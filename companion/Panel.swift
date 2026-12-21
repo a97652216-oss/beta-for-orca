@@ -103,80 +103,71 @@ struct Deck:View {
         }
     }
     var body: some View {
-        VStack(spacing:10) {
-            HStack(spacing:9) {
-                Text("β").font(.system(size:18,weight:.semibold,design:.rounded)).frame(width:26,height:26)
-                    .background(LinearGradient(colors:[ice,.blue],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:8))
-                Text("Beta Hub").font(.system(size:16,weight:.semibold))
+        VStack(spacing:7) {
+            HStack(spacing:8) {
+                Text("β").font(.system(size:15,weight:.semibold,design:.rounded)).frame(width:22,height:22)
+                    .background(LinearGradient(colors:[ice,.blue],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:6))
+                Text("Beta Hub").font(.system(size:14,weight:.semibold))
                 Spacer()
                 if m.compact {
-                    Text(m.gesture).foregroundStyle(subtle)
+                    Text(m.gesture).font(.system(size:11)).foregroundStyle(subtle)
                 } else {
                     action("arrow.clockwise",L("刷新","Refresh"),m.refresh)
                     action(m.pinned ? "pin.fill":"pin",m.pinned ? L("取消固定","Unpin"):L("固定","Pin")){m.pin()}
                     action("xmark",L("收起","Close"),m.close)
                 }
-            }.frame(height:28)
+            }.frame(height:24)
             if !m.compact {
                 HStack(spacing:2) {
                     ForEach(0..<4,id:\.self){ i in
                         Button(action:{m.goto(i)}) {
-                            Text(labels[i]).fontWeight(.medium).frame(maxWidth:.infinity).frame(height:25).clipShape(Capsule())
+                            Text(labels[i]).fontWeight(.medium).frame(maxWidth:.infinity).frame(height:23).clipShape(Capsule())
                                 .foregroundStyle(m.tab==i ? .white:subtle)
                                 .background(m.tab==i ? ice.opacity(0.21):.clear,in:Capsule())
                                 .overlay(Capsule().stroke(m.tab==i ? ice.opacity(0.6):.clear))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                }.padding(3).background(.white.opacity(0.05),in:Capsule())
+                }.padding(2).background(.white.opacity(0.05),in:Capsule())
             }
             if m.offline || m.stamp==nil || m.s.partial {
-                Text(m.hint).foregroundStyle(amber).frame(maxWidth:.infinity,alignment:.leading)
+                Text(m.hint).font(.system(size:11)).foregroundStyle(amber).frame(maxWidth:.infinity,alignment:.leading)
             }
             if m.stamp != nil {
-                HStack(spacing:7) {
+                HStack(spacing:6) {
                     if m.tab==0 { indicator(ice,L("项目","Projects"),projectCount) } else { indicator(ice,L("运行","Live"),m.s.live.count) }
                     indicator(amber,L("待批","Review"),m.s.inbox.count)
                     indicator(faultColor,L("异常","Error"),m.s.issues.count)
                 }.opacity(m.offline ? 0.55 : 1)
             }
-            if m.tab==3 && !m.compact {Text(L("最近完成的 12 条事项","Last 12 completed items")).foregroundStyle(subtle).frame(maxWidth:.infinity,alignment:.leading)}
+            if m.tab==3 && !m.compact {Text(L("最近完成的 12 条事项","Last 12 completed items")).font(.system(size:11)).foregroundStyle(subtle).frame(maxWidth:.infinity,alignment:.leading)}
             if !m.compact && m.tab==0 && !m.s.people.isEmpty {
                 TeamMap(m:m)
             } else if entries.isEmpty {
                 Spacer(minLength:0)
-                Text(m.busy ? L("正在读取…","Loading…") : m.offline ? L("请先启动 Orca","Open Orca to connect") : [L("暂无项目活动，会话见「在做」","No active projects · See Work for chats"),L("暂无运行中的进程","No active processes"),L("没有待确认事项","Nothing to review"),L("暂无完成记录","No history yet")][m.tab])
-                    .foregroundStyle(subtle)
+                Text(m.busy ? L("正在读取…","Loading…") : m.offline ? L("请先启动 Orca","Open Orca to connect") : [L("暂无项目活动","No active projects"),L("暂无运行中的进程","No active processes"),L("没有待确认事项","Nothing to review"),L("暂无完成记录","No history yet")][m.tab])
+                    .font(.system(size:11)).foregroundStyle(subtle)
                 Spacer(minLength:0)
             } else if m.compact {
                 ForEach(Array(entries.prefix(2))){entry in row(entry)}
                 Spacer(minLength:0)
             } else {
                 ScrollView {
-                    VStack(spacing:8) {ForEach(entries){entry in row(entry)}}.padding(.vertical,1)
+                    VStack(spacing:6) {ForEach(entries){entry in row(entry)}}.padding(.vertical,1)
                 }.id(m.tab)
             }
             if !m.compact {
                 HStack {
-                    if !m.warning.isEmpty {Text(m.warning).foregroundStyle(amber)}
-                    else if let when=m.stamp {Text(when,style:.time).foregroundStyle(subtle).monospacedDigit()}
+                    if !m.warning.isEmpty {Text(m.warning).font(.system(size:11)).foregroundStyle(amber)}
+                    else if let when=m.stamp {Text(when,style:.time).font(.system(size:11)).foregroundStyle(subtle).monospacedDigit()}
                     Spacer()
-                    Button(action:m.openBeta){Label(L("打开 Orca","Open Orca"),systemImage:"arrow.up.forward.square")}.buttonStyle(.plain).foregroundStyle(ice)
+                    Button(action:m.openBeta){Label(L("打开 Orca","Open Orca"),systemImage:"arrow.up.forward.square").font(.system(size:11))}.buttonStyle(.plain).foregroundStyle(ice)
                 }
             }
-        }.font(.system(size:12)).padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        }.font(.system(size:12)).padding(11).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .foregroundStyle(.white)
-        .background(
-            ZStack {
-                VisualEffect(material:.hudWindow,blending:.behindWindow)
-                RoundedRectangle(cornerRadius:20,style:.continuous).fill(surface.opacity(0.46))
-            }.clipShape(RoundedRectangle(cornerRadius:20,style:.continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius:20,style:.continuous)
-                .strokeBorder(LinearGradient(colors:[.white.opacity(0.36),ice.opacity(0.30),.white.opacity(0.12)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
-        )
-        .padding(2).environment(\.colorScheme,.dark)
+        .background(surface.opacity(0.42))
+        .environment(\.colorScheme,.dark)
     }
     func indicator(_ color:Color,_ title:String,_ n:Int)->some View {
         HStack(spacing:4) {
