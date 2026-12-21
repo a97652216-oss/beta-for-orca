@@ -125,3 +125,72 @@ orca plugin update a97652216-oss.regia-beta
 ```
 
 Review permissions and security notes in [INSTALL.md](INSTALL.md). If Beta Hub helps your workflow, consider giving it a ⭐ on [GitHub (a97652216-oss/beta-for-orca)](https://github.com/a97652216-oss/beta-for-orca).
+
+---
+
+### The optional state file
+
+下列兼容字段及测试数据沿用上游 Regia 格式。
+
+#### What the file holds
+
+While the file is fresh, the rooms and the agents of the Office are the ones it lists, with the states it gives: write every agent you want to see there, not only the ones you have numbers for. When it stops, they come from the Orca CLI again.
+
+The names are Italian, like the rest of the code, and the states are the words below, exactly as written. Every field is optional unless it says otherwise; a missing or `null` one stays empty in the panel. It is not a standard and may change: the code that reads it is `normaMotore` in `src/norma.ts`.
+
+| Field | Meaning |
+|---|---|
+| `aggiornato` | **required**: when the file was written, as an ISO time or in milliseconds. Rewrite the file at least once a minute, even when nothing changed. Write it to another name and rename it, so that it is never read half-written |
+| `progetti` | the rooms of the Office: a list of `{ "nome", "schede", "agenti" }`. `schede` is a list of tab names (or of `{ "nome" }`) |
+| `incroci` | the overlaps: a list of `{ "tipo", "percorso", "agenti" }`, with the names of the agents that touch that path |
+
+Each agent in `agenti`:
+
+| Field | Meaning |
+|---|---|
+| `nome` | its name |
+| `stato` | `al lavoro` (working), `aspetta te` (waiting on you), `errore` (error), `finito` (done), `fermo` (idle, the default) |
+| `contesto` | **for the context window**: the tokens in the context now, a number above zero |
+| `finestra` | **for the context window**: how many tokens the model's window holds, a number above zero |
+| `terminaleOrca` | the Orca terminal handle (`term_…`, as `orca terminal list` prints it): it ties the agent to its terminal, so that a click goes there |
+| `cartella` | its working folder, as a full path. A session whose folder is in `~/.orca/bots/<bot>` is that bot |
+| `tipo` | `interattiva` or `in background` for a Claude Code session; `agente <name>` for another CLI (`agente codex`) |
+| `modello`, `sforzo` | the model; the effort: `low`, `medium`, `high`, `xhigh`, `max` |
+| `dettaglio`, `domanda` | what it is doing, in a line; what it is asking you |
+| `fermoDaSecondi` | for how many seconds it has been in this state |
+| `cacheScadeTraSecondi` | in how many seconds its prompt cache expires; negative: it expired that long ago |
+| `subAgentiAttivi`, `subAgentiConclusi` | a list with one entry per sub-agent at work (only its length is used); how many have finished |
+| `tocca` | the files it touches: paths, or `{ "percorso" }` |
+| `ruolo` | a word shown next to its kind |
+
+An example, with everything invented:
+
+```json
+{
+  "aggiornato": "2026-06-10T12:00:00Z",
+  "progetti": [
+    {
+      "nome": "orbit-api",
+      "schede": ["rate-limits"],
+      "agenti": [
+        {
+          "nome": "Rate limits: middleware and tests",
+          "stato": "al lavoro",
+          "dettaglio": "Running the test suite",
+          "tipo": "interattiva",
+          "terminaleOrca": "term_demo_rate",
+          "cartella": "/home/demo/code/orbit-api-rate-limits",
+          "modello": "opus-5-5",
+          "sforzo": "high",
+          "contesto": 656000,
+          "finestra": 1000000,
+          "fermoDaSecondi": 540
+        }
+      ]
+    }
+  ],
+  "incroci": []
+}
+```
+
+That agent shows 66%, in amber.
