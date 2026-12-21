@@ -77,8 +77,8 @@ struct TeamMap:View {
         return tasks.isEmpty ? subtle:decisionColor
     }
     func card(_ tint:Color,light:Bool=false)->some View {
-        RoundedRectangle(cornerRadius:10).fill(surface)
-            .overlay(RoundedRectangle(cornerRadius:10).stroke(tint.opacity(light ? 1:0.52),lineWidth:light ? 1.8:0.9))
+        RoundedRectangle(cornerRadius:9).fill(surface.opacity(0.68))
+            .overlay(RoundedRectangle(cornerRadius:9).stroke(tint.opacity(light ? 1:0.55),lineWidth:light ? 1.6:0.8))
     }
     func face(_ path:String,_ size:CGFloat)->some View {
         Group {
@@ -146,65 +146,66 @@ struct TeamMap:View {
             Canvas { ctx,size in
                 let x=width/2
                 let offset=CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1)*112)
-                let hub=CGPoint(x:x,y:87)
-                for radius in [42.0,66.0,90.0] {
+                let hub=CGPoint(x:x,y:74)
+                for radius in [36.0,56.0,76.0] {
                     let ring=Path(ellipseIn:CGRect(x:hub.x-radius,y:hub.y-radius,width:radius*2,height:radius*2))
-                    ctx.stroke(ring,with:.color(ice.opacity(0.115)),style:StrokeStyle(lineWidth:0.7,dash:[2,4]))
+                    ctx.stroke(ring,with:.color(ice.opacity(0.14)),style:StrokeStyle(lineWidth:0.7,dash:[2,4]))
                 }
                 func line(_ points:[CGPoint],_ active:Bool,_ pending:Bool=false){
                     var p=Path();p.addLines(points)
                     let live=active && !m.offline
-                    ctx.stroke(p,with:.color(live ? workingGold:subtle.opacity(0.70)),style:StrokeStyle(lineWidth:live ? 2:1.25,dash:pending ? [2,4]:[]))
+                    ctx.stroke(p,with:.color(live ? workingGold:subtle.opacity(0.75)),style:StrokeStyle(lineWidth:live ? 2:1.2,dash:pending ? [2,4]:[]))
                     if live && !reduced {
                         ctx.drawLayer { layer in
-                            layer.stroke(p,with:.color(.white.opacity(0.94)),style:StrokeStyle(lineWidth:2.5,lineCap:.round,dash:[2,4,9,41],dashPhase:-offset))
-                            layer.stroke(p,with:.color(.white),style:StrokeStyle(lineWidth:3.6,lineCap:.round,dash:[1,55],dashPhase:-offset-14))
+                            layer.stroke(p,with:.color(.white.opacity(0.94)),style:StrokeStyle(lineWidth:2.4,lineCap:.round,dash:[2,4,9,41],dashPhase:-offset))
+                            layer.stroke(p,with:.color(.white),style:StrokeStyle(lineWidth:3.4,lineCap:.round,dash:[1,55],dashPhase:-offset-14))
                         }
                     }
                 }
-                line([CGPoint(x:x,y:42),CGPoint(x:x,y:62)],active)
+                line([CGPoint(x:x,y:36),CGPoint(x:x,y:52)],active)
                 for i in order{
                     let end=center(i,peers.count,width)
-                    line([CGPoint(x:x,y:111),CGPoint(x:x,y:123),CGPoint(x:end,y:123),CGPoint(x:end,y:135)],active && activeNames.contains(peers[i].name))
+                    line([CGPoint(x:x,y:96),CGPoint(x:x,y:106),CGPoint(x:end,y:106),CGPoint(x:end,y:116)],active && activeNames.contains(peers[i].name))
                 }
                 for i in jobs.indices {
                     let end=center(i,jobs.count,width)
                     if edges[i].isEmpty {
                         let lane=width-5
-                        line([CGPoint(x:x+42,y:86),CGPoint(x:lane,y:86),CGPoint(x:lane,y:215),CGPoint(x:end,y:215),CGPoint(x:end,y:222)],false,true)
+                        line([CGPoint(x:x+40,y:74),CGPoint(x:lane,y:74),CGPoint(x:lane,y:186),CGPoint(x:end,y:186),CGPoint(x:end,y:192)],false,true)
                     }
                     for (name,live) in edges[i] {
                         let base:CGPoint
                         var pts=[CGPoint]()
                         if name==lead?.name {
-                            base=CGPoint(x:6,y:86)
-                            pts=[CGPoint(x:x-66,y:86)]
+                            base=CGPoint(x:6,y:74)
+                            pts=[CGPoint(x:x-64,y:74)]
                         } else if let j=peers.firstIndex(where:{$0.name==name}){
-                            base=CGPoint(x:center(j,peers.count,width),y:200)
+                            base=CGPoint(x:center(j,peers.count,width),y:172)
                         } else {continue}
-                        let y=207+CGFloat(i%4)*3
-                        line(pts+[base,CGPoint(x:base.x,y:y),CGPoint(x:end,y:y),CGPoint(x:end,y:222)],live)
+                        let y=178+CGFloat(i%4)*3
+                        line(pts+[base,CGPoint(x:base.x,y:y),CGPoint(x:end,y:y),CGPoint(x:end,y:192)],live)
                     }
                 }
             }
         }
     }
     var body:some View {
+        let mapH:CGFloat = groups.isEmpty ? 202 : 262
         GeometryReader { proxy in
             let width=proxy.size.width
             ZStack(alignment:.topLeading) {
-                wires(width).frame(width:width,height:278)
-                HStack(spacing:6){bossFace(28);Text("Boss").font(.system(size:13,weight:.semibold))}
-                    .frame(width:102,height:40).background(card(ice)).position(x:width/2,y:23)
+                wires(width).frame(width:width,height:mapH)
+                HStack(spacing:5){bossFace(24);Text("Boss").font(.system(size:12,weight:.semibold))}
+                    .frame(width:92,height:34).background(card(ice)).position(x:width/2,y:19)
                 if let l=leader {
-                    person(l,lead:true).frame(width:152,height:50).position(x:width/2,y:86)
-                } else {Text(L("未指定统筹","No lead")).position(x:width/2,y:86)}
+                    person(l,lead:true).frame(width:146,height:44).position(x:width/2,y:74)
+                } else {Text(L("未指定统筹","No lead")).position(x:width/2,y:74)}
                 ForEach(Array(team.enumerated()),id:\.element.id){i,p in
-                    person(p,lead:false).frame(width:min(99,(width-20)/CGFloat(team.count)-4),height:64)
-                        .position(x:center(i,team.count,width),y:167)
+                    person(p,lead:false).frame(width:min(99,(width-16)/CGFloat(team.count)-3),height:58)
+                        .position(x:center(i,team.count,width),y:145)
                 }
                 if groups.isEmpty {
-                    Text(L("暂无活跃项目","No active projects")).foregroundStyle(subtle).position(x:width/2,y:248)
+                    Text(L("暂无活跃项目","No active projects")).font(.system(size:11)).foregroundStyle(.white.opacity(0.72)).position(x:width/2,y:192)
                 }
                 ForEach(Array(groups.enumerated()),id:\.element.first!.id){ i,list in
                     let e=list[0]
@@ -214,21 +215,21 @@ struct TeamMap:View {
                         let next=((list.firstIndex(where:{$0.id==current?.id}) ?? -1)+1)%list.count
                         selected=list[next].id
                     } label:{
-                        VStack(spacing:4){
-                            Text(shortProject(e.project)).font(.system(size:12,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                            Text((busy>0 ? "×\(busy) · ":"")+(e.state=="stale" ? L("待同步","Sync pending"):e.age(m.offline ? m.stamp ?? Date():Date()))).foregroundStyle(tint == workingGold ? ice:tint).monospacedDigit().font(.system(size:11)).lineLimit(1)
-                        }.padding(.horizontal,2).frame(width:min(111,(width-24)/CGFloat(groups.count)-5),height:48)
+                        VStack(spacing:3){
+                            Text(shortProject(e.project)).font(.system(size:11,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                            Text((busy>0 ? "×\(busy) · ":"")+(e.state=="stale" ? L("待同步","Sync pending"):e.age(m.offline ? m.stamp ?? Date():Date()))).foregroundStyle(tint == workingGold ? ice:tint).monospacedDigit().font(.system(size:10)).lineLimit(1)
+                        }.padding(.horizontal,2).frame(width:min(111,(width-20)/CGFloat(groups.count)-4),height:42)
                             .background(card(tint,light:list.contains{$0.state=="working"} || list.contains{$0.id==current?.id}))
-                    }.buttonStyle(.plain).help(list.map(\.name).joined(separator:"\n")).position(x:center(i,groups.count,width),y:240)
+                    }.buttonStyle(.plain).help(list.map(\.name).joined(separator:"\n")).position(x:center(i,groups.count,width),y:213)
                 }
                 if let e=current {
-                    VStack(alignment:.leading,spacing:4){
+                    VStack(alignment:.leading,spacing:2){
                         let hint=e.groupHint.isEmpty ? L("派工待同步","Assignment pending") : L("分组 · ","Group · ")+e.groupHint
-                        Text((e.owner.isEmpty ? hint:e.owner)+"  ·  "+e.project+"  ·  "+e.age(m.offline ? m.stamp ?? Date():Date())).font(.system(size:11)).foregroundStyle(color([e])).lineLimit(1)
-                        Text(e.name).font(.system(size:12,weight:.medium)).lineLimit(2)
-                    }.frame(width:width-30,alignment:.leading).position(x:width/2,y:293).help(e.name)
+                        Text((e.owner.isEmpty ? hint:e.owner)+"  ·  "+e.project+"  ·  "+e.age(m.offline ? m.stamp ?? Date():Date())).font(.system(size:10)).foregroundStyle(color([e])).lineLimit(1)
+                        Text(e.name).font(.system(size:11,weight:.medium)).lineLimit(1)
+                    }.frame(width:width-20,alignment:.leading).position(x:width/2,y:250).help(e.name)
                 }
-            }.frame(width:width,height:315)
-        }.frame(height:315)
+            }.frame(width:width,height:mapH)
+        }.frame(height:mapH)
     }
 }

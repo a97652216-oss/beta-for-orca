@@ -7,7 +7,7 @@ func dock(_ rect:NSRect, in frame:NSRect)->NSPoint {
                    y:min(max(space.minY,rect.minY),space.maxY-rect.height))
 }
 func sheetFrame(_ ball:NSRect,_ frame:NSRect,compact:Bool)->NSRect {
-    let w=min(compact ? 286.0 : 316.0,frame.width-84),h=min(compact ? 204.0 : 386.0,frame.height-22)
+    let w=min(compact ? 280.0 : 308.0,frame.width-84),h=min(compact ? 196.0 : 352.0,frame.height-22)
     let x=ball.midX < frame.midX ? ball.maxX+7:ball.minX-7-w
     return NSRect(x:min(frame.maxX-w-5,max(x,frame.minX+5)),y:min(frame.maxY-h-10,max(frame.minY+10,ball.midY-h/2)),width:w,height:h)
 }
@@ -81,24 +81,25 @@ final class HoverPanel:NSPanel {
         model.openBeta={ [weak self] in self?.openPlugin() }
         model.openBot={ [weak self] member in self?.openBot(member) }
         orb=panel(NSSize(width:62,height:62));orb.title="Beta Orb"
-        sheet=panel(NSSize(width:316,height:386));sheet.title="Beta Hub"
+        sheet=panel(NSSize(width:308,height:352));sheet.title="Beta Hub"
         let parent=NSView(frame:orb.contentView!.bounds)
         let content=NSHostingView(rootView:Orb(model:model));content.frame=parent.bounds
         parent.addSubview(content);hit.frame=parent.bounds;hit.owner=self;parent.addSubview(hit)
         hit.setAccessibilityElement(true);hit.setAccessibilityRole(.button);hit.setAccessibilityLabel("Beta Hub")
         orb.contentView=parent
         let glass=NSVisualEffectView(frame:sheet.contentView!.bounds)
-        glass.material = .hudWindow
+        glass.material = .popover
         glass.blendingMode = .behindWindow
         glass.state = .active
-        glass.isEmphasized = true
+        glass.isEmphasized = false
         glass.wantsLayer = true
-        glass.layer?.cornerRadius = 18
+        glass.layer?.cornerRadius = 20
         glass.layer?.cornerCurve = .continuous
         glass.layer?.masksToBounds = true
         glass.layer?.borderWidth = 1
-        glass.layer?.borderColor = NSColor(white:1.0,alpha:0.24).cgColor
+        glass.layer?.borderColor = NSColor(white:1.0,alpha:0.38).cgColor
         glass.autoresizingMask = [.width,.height]
+        model.glassAlpha = settings.glassAlpha
         let body=NSHostingView(rootView:Deck(m:model));body.sizingOptions=[]
         body.frame=glass.bounds;body.autoresizingMask=[.width,.height]
         glass.addSubview(body)

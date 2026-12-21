@@ -19,18 +19,20 @@ struct Preferences {
     var hidden:Bool
     var sync:Bool
     var edgeTuck:Bool
+    var glassAlpha:Double
     init(_ d:UserDefaults = .standard) {
         style=Style(rawValue:d.string(forKey:"mode") ?? "") ?? .timed
         seconds=min(60,max(1,d.object(forKey:"seconds") as? Int ?? 1))
         hover=d.object(forKey:"hover") as? Bool ?? true
         sync=d.object(forKey:"syncSidebar") as? Bool ?? true
         edgeTuck=d.object(forKey:"edgeTuck") as? Bool ?? true
+        glassAlpha=d.object(forKey:"glassAlpha") as? Double ?? 0.08
         hidden=d.bool(forKey:"hidden")
     }
     func save(_ d:UserDefaults = .standard) {
         d.set(style.rawValue,forKey:"mode");d.set(seconds,forKey:"seconds")
         d.set(hover,forKey:"hover");d.set(hidden,forKey:"hidden");d.set(sync,forKey:"syncSidebar")
-        d.set(edgeTuck,forKey:"edgeTuck")
+        d.set(edgeTuck,forKey:"edgeTuck");d.set(glassAlpha,forKey:"glassAlpha")
     }
 }
 final class SidebarSignal {
@@ -173,6 +175,13 @@ final class SidebarSignal {
         }
         item.menu=menu()
     }
+    @objc func setGlass(_ entry:NSMenuItem){
+        if let v=entry.representedObject as? Double {
+            settings.glassAlpha=v;settings.save()
+            model.glassAlpha=v
+            item.menu=menu()
+        }
+    }
     @objc func toggleSync(){
         settings.sync.toggle();signal.enable(settings.sync || opening != nil)
         saveChanges()
@@ -213,6 +222,14 @@ final class SidebarSignal {
         preview.target=self;preview.state=settings.hover ? .on:.off
         let tuck=m.addItem(withTitle:L("贴边隐藏（留小角）","Edge tuck (peek corner)"),action:#selector(toggleEdgeTuck),keyEquivalent:"")
         tuck.target=self;tuck.state=settings.edgeTuck ? .on:.off
+        let glassMenu=NSMenu(title:L("毛玻璃透明度","Glass opacity"))
+        for (title,val) in [(L("极透（默认）","Clear"),0.08),(L("适中","Balanced"),0.28),(L("深色","Deep"),0.56)] {
+            let entry=glassMenu.addItem(withTitle:title,action:#selector(setGlass(_:)),keyEquivalent:"")
+            entry.target=self;entry.representedObject=val
+            entry.state=abs(settings.glassAlpha-val)<0.05 ? .on:.off
+        }
+        let glassItem=m.addItem(withTitle:L("毛玻璃透明度","Glass opacity"),action:nil,keyEquivalent:"")
+        glassItem.submenu=glassMenu
         let sync=m.addItem(withTitle:L("打开 Beta Hub 侧栏时隐藏","Hide when Beta Hub sidebar opens"),action:#selector(toggleSync),keyEquivalent:"")
         sync.target=self;sync.state=settings.sync ? .on:.off
     }

@@ -32,6 +32,7 @@ final class Model:ObservableObject {
     @Published var pinned=false
     @Published var orbHovered=false
     @Published var orbTucked=false
+    @Published var glassAlpha:Double = 0.08
     @Published var warning=""
     @Published var gesture=L("点击展开","Click to open")
     var pin:()->Void = {}
@@ -164,9 +165,9 @@ struct Deck:View {
                     Button(action:m.openBeta){Label(L("打开 Orca","Open Orca"),systemImage:"arrow.up.forward.square").font(.system(size:11))}.buttonStyle(.plain).foregroundStyle(ice)
                 }
             }
-        }.font(.system(size:12)).padding(11).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        }.font(.system(size:12)).padding(10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .foregroundStyle(.white)
-        .background(surface.opacity(0.42))
+        .background(Color(red:0.04,green:0.08,blue:0.15).opacity(m.glassAlpha))
         .environment(\.colorScheme,.dark)
     }
     func indicator(_ color:Color,_ title:String,_ n:Int)->some View {
