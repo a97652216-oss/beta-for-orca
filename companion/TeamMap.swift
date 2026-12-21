@@ -30,6 +30,35 @@ func projectLinks(_ list:[Entry],people:[Member],trusted:Bool)->[String:Bool] {
     }
     return ends
 }
+private func bossAvatarImage() -> NSImage? {
+    let cacheKey = "__boss_synced_portrait__" as NSString
+    if let cached = portraitCache.object(forKey: cacheKey) { return cached }
+    // 1. Read Boss's synced portrait directly from Orca plugin storage (beta.portrait.v1)
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let storagePaths = [
+        home + "/Library/Application Support/orca/plugins-data/a97652216-oss.regia-beta/storage.json",
+        home + "/Library/Application Support/orca/plugins-data/local.regia-beta/storage.json"
+    ]
+    for path in storagePaths {
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let uri = obj["beta.portrait.v1"] as? String,
+           let comma = uri.firstIndex(of: ","),
+           uri.hasPrefix("data:image/"),
+           let imgData = Data(base64Encoded: String(uri[uri.index(after: comma)...])),
+           let photo = NSImage(data: imgData) {
+            portraitCache.setObject(photo, forKey: cacheKey)
+            return photo
+        }
+    }
+    // 2. Fallback to bundled boss.jpg if present
+    if let bundled = Bundle.main.path(forResource: "boss", ofType: "jpg"),
+       let photo = portrait(bundled) {
+        portraitCache.setObject(photo, forKey: cacheKey)
+        return photo
+    }
+    return nil
+}
 struct TeamMap:View {
     @ObservedObject var m:Model
     @Environment(\.accessibilityReduceMotion) var reduced
@@ -58,6 +87,13 @@ struct TeamMap:View {
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:6))
         .overlay(RoundedRectangle(cornerRadius:6).stroke(.white.opacity(0.38)))
     }
+    func bossFace(_ size:CGFloat)->some View {
+        Group {
+            if let photo=bossAvatarImage(){Image(nsImage:photo).resizable().scaledToFill()}
+            else {Image(systemName:"person.fill").foregroundStyle(ice)}
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:6))
+        .overlay(RoundedRectangle(cornerRadius:6).stroke(.white.opacity(0.38)))
+    }
     func person(_ p:Member,lead:Bool)->some View {
         let tasks=m.s.jobs.filter{$0.owner==p.name || ($0.owner.isEmpty && $0.groupHint==p.name)}
         let busy=tasks.filter{$0.state=="working"}.count
@@ -68,15 +104,34 @@ struct TeamMap:View {
         return Button {
             m.openBot(p)
         } label: {
-            HStack(spacing:lead ? 8:4){
-                face(p.avatar,lead ? 30:23)
-                VStack(alignment:.leading,spacing:2) {
-                    Text(lead ? p.name:p.short).font(.system(size:lead ? 12:11,weight:.semibold))
-                    Text((lead ? L("统筹 · ","Lead · "):"")+label).font(.system(size:10)).foregroundStyle(tint == workingGold ? ice:tint)
-                }.lineLimit(1).minimumScaleFactor(0.78)
-            }.padding(.horizontal,3).frame(maxWidth:.infinity,maxHeight:.infinity)
+            Group {
+                if lead {
+                    HStack(spacing:8){
+                        face(p.avatar,34)
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(p.name).font(.system(size:12,weight:.semibold))
+                            Text(L("统筹 · ","Lead · ")+label).font(.system(size:10)).foregroundStyle(tint == workingGold ? ice:tint)
+                        }.lineLimit(1).minimumScaleFactor(0.78)
+                    }.padding(.horizontal,6)
+                } else {
+                    VStack(spacing:4){
+                        ZStack(alignment:.topTrailing){
+                            face(p.avatar,34)
+                            if busy>0 || review || tasks.contains(where:{$0.problem}) {
+                                Circle().fill(tint).frame(width:7,height:7)
+                                    .overlay(Circle().stroke(surface,lineWidth:1))
+                                    .offset(x:2,y:-2)
+                            }
+                        }
+                        Text(p.short)
+                            .font(.system(size:10,weight:.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.68)
+                    }.padding(.horizontal,2).padding(.vertical,4)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .background(card(tint,light:busy>0))
-            .overlay(alignment:.topTrailing){if busy>0 && review {Circle().fill(decisionColor).frame(width:7,height:7).padding(4)}}
+            .overlay(alignment:.topTrailing){if lead && busy>0 && review {Circle().fill(decisionColor).frame(width:7,height:7).padding(4)}}
             .contentShape(RoundedRectangle(cornerRadius:10))
         }.buttonStyle(.plain)
         .help(p.name+" · "+label+" · "+L("点击跳转到 Orca 聊天","Click to open chat in Orca"))
@@ -110,13 +165,13 @@ struct TeamMap:View {
                 line([CGPoint(x:x,y:42),CGPoint(x:x,y:62)],active)
                 for i in order{
                     let end=center(i,peers.count,width)
-                    line([CGPoint(x:x,y:111),CGPoint(x:x,y:123),CGPoint(x:end,y:123),CGPoint(x:end,y:136)],active && activeNames.contains(peers[i].name))
+                    line([CGPoint(x:x,y:111),CGPoint(x:x,y:123),CGPoint(x:end,y:123),CGPoint(x:end,y:135)],active && activeNames.contains(peers[i].name))
                 }
                 for i in jobs.indices {
                     let end=center(i,jobs.count,width)
                     if edges[i].isEmpty {
                         let lane=width-5
-                        line([CGPoint(x:x+42,y:86),CGPoint(x:lane,y:86),CGPoint(x:lane,y:209),CGPoint(x:end,y:209),CGPoint(x:end,y:216)],false,true)
+                        line([CGPoint(x:x+42,y:86),CGPoint(x:lane,y:86),CGPoint(x:lane,y:215),CGPoint(x:end,y:215),CGPoint(x:end,y:222)],false,true)
                     }
                     for (name,live) in edges[i] {
                         let base:CGPoint
@@ -125,10 +180,10 @@ struct TeamMap:View {
                             base=CGPoint(x:6,y:86)
                             pts=[CGPoint(x:x-66,y:86)]
                         } else if let j=peers.firstIndex(where:{$0.name==name}){
-                            base=CGPoint(x:center(j,peers.count,width),y:186)
+                            base=CGPoint(x:center(j,peers.count,width),y:200)
                         } else {continue}
-                        let y=195+CGFloat(i%4)*3
-                        line(pts+[base,CGPoint(x:base.x,y:y),CGPoint(x:end,y:y),CGPoint(x:end,y:216)],live)
+                        let y=207+CGFloat(i%4)*3
+                        line(pts+[base,CGPoint(x:base.x,y:y),CGPoint(x:end,y:y),CGPoint(x:end,y:222)],live)
                     }
                 }
             }
@@ -137,20 +192,19 @@ struct TeamMap:View {
     var body:some View {
         GeometryReader { proxy in
             let width=proxy.size.width
-            let photos=Bundle.main.path(forResource:"boss",ofType:"jpg") ?? ""
             ZStack(alignment:.topLeading) {
-                wires(width).frame(width:width,height:272)
-                HStack(spacing:6){face(photos,26);Text("Boss").font(.system(size:13,weight:.semibold))}
-                    .frame(width:98,height:38).background(card(ice)).position(x:width/2,y:23)
+                wires(width).frame(width:width,height:278)
+                HStack(spacing:6){bossFace(28);Text("Boss").font(.system(size:13,weight:.semibold))}
+                    .frame(width:102,height:40).background(card(ice)).position(x:width/2,y:23)
                 if let l=leader {
-                    person(l,lead:true).frame(width:143,height:49).position(x:width/2,y:86)
+                    person(l,lead:true).frame(width:152,height:50).position(x:width/2,y:86)
                 } else {Text(L("未指定统筹","No lead")).position(x:width/2,y:86)}
                 ForEach(Array(team.enumerated()),id:\.element.id){i,p in
-                    person(p,lead:false).frame(width:min(99,(width-24)/CGFloat(team.count)-5),height:50)
-                        .position(x:center(i,team.count,width),y:161)
+                    person(p,lead:false).frame(width:min(99,(width-20)/CGFloat(team.count)-4),height:64)
+                        .position(x:center(i,team.count,width),y:167)
                 }
                 if groups.isEmpty {
-                    Text(L("暂无活跃项目","No active projects")).foregroundStyle(subtle).position(x:width/2,y:241)
+                    Text(L("暂无活跃项目","No active projects")).foregroundStyle(subtle).position(x:width/2,y:248)
                 }
                 ForEach(Array(groups.enumerated()),id:\.element.first!.id){ i,list in
                     let e=list[0]

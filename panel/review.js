@@ -462,6 +462,7 @@ export function createReviewController(transport, opts = {}) {
           <div class="rv-calm-acts">
             <button type="button" class="rv-btn" data-rv-mode-tab="library">浏览素材库 (${libCount})</button>
             <button type="button" class="rv-btn" data-rv-action="autopass-rules">审核规则${ruleCount ? ` (${ruleCount})` : ''}</button>
+            <button type="button" class="rv-btn" data-rv-action="review-guide">使用引导</button>
           </div>
         </div>`
       : `<div class="rv-empty">${stats.total ? '当前筛选下无匹配素材。' : '未扫描到文件。可在设置中配置 reviewDirs。'}</div>`
@@ -491,6 +492,7 @@ export function createReviewController(transport, opts = {}) {
         <button type="button" class="rv-btn" data-rv-action="refresh">刷新</button>
         ${state.undoStack.length ? `<button type="button" class="rv-btn" data-rv-action="undo">↶ 撤销</button>` : ''}
         <button type="button" class="rv-btn" data-rv-action="autopass-rules">规则${ruleCount ? ` (${ruleCount})` : ''}</button>
+        <button type="button" class="rv-btn" data-rv-action="review-guide" title="查看 3 步快速审核引导">?</button>
         ${opts.standalone ? `<button type="button" class="rv-btn" data-rv-action="suggest-mail" title="有好的改进建议？直接发邮件到 a97652216@gmail.com">建议</button>` : ''}
         ${opts.standalone ? `<button type="button" class="rv-btn" data-rv-action="move-window">独立窗口</button>` : `<button type="button" class="rv-btn is-primary" data-rv-action="open-full">大屏</button>`}
         ${feedbackCount ? `<button type="button" class="rv-btn is-accent" data-rv-action="export">返修包 (${feedbackCount})</button>` : `<button type="button" class="rv-btn" data-rv-action="export">返修包</button>`}
@@ -1195,6 +1197,27 @@ export function createReviewController(transport, opts = {}) {
     })
   }
 
+  function openReviewGuideModal() {
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="审核 3 步使用引导">
+      <header><strong>审核 3 步快速引导</strong><button type="button" class="rv-btn" data-close>关闭</button></header>
+      <div class="rv-modal-body">
+        <p class="rv-hint">默认情况下所有过程图、视频与音频都静默收在「素材库」，不会刷红点打扰你。</p>
+        <div class="rv-rule-list">
+          <div class="rv-rule-row"><span><b>① 怎么触发待审</b><br/><small>三种方式任选：文件名加 <code>NEEDS_BOSS_REVIEW</code>（或 <code>items.json</code> 写 <code>needs_human_review: true</code>）、点「规则」配置关键词，或在「素材库」点「加入待批」。</small></span></div>
+          <div class="rv-rule-row"><span><b>② 怎么对比与批注</b><br/><small>横屏自动上下分屏、竖屏左右并排；<code>side-by-side</code> 拼图直接可用滑块 <code>[2]</code> 与闪烁 <code>[3]</code>；按 <code>[C]</code> 拖拽即可框选局部裁剪 PNG 批注（视频支持截当前时间码帧）。</small></span></div>
+          <div class="rv-rule-row"><span><b>③ 怎么拍板并返修</b><br/><small>按 <code>[T] 通过 / [S] 跳过 / [R] 打回</code>（或批注回车），自动切下一条；点顶部「返修包」一键复制/派发，也能导出聚类验收标准 <code>MD / JSON</code>。</small></span></div>
+        </div>
+      </div>
+      <footer><button type="button" class="rv-btn is-primary" data-close>知道了</button></footer>
+    </div>`
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    document.body.append(bg)
+  }
+
   function openSuggestionMailModal() {
     const email = 'a97652216@gmail.com'
     const ver = state.data?.version ? `v${state.data.version}` : ''
@@ -1636,6 +1659,8 @@ export function createReviewController(transport, opts = {}) {
           await openExportModal()
         } else if (act === 'autopass-rules') {
           await openAutoPassModal()
+        } else if (act === 'review-guide') {
+          openReviewGuideModal()
         } else if (act === 'suggest-mail') {
           openSuggestionMailModal()
         } else if (act === 'expand-all') {
