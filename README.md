@@ -4,7 +4,13 @@
 
 [安装与权限](INSTALL.md) · [Orca 社区目录](https://orca.dev/plugins/a97652216-oss/beta-for-orca) · [⭐ GitHub 点个 Star 支持一下](https://github.com/a97652216-oss/beta-for-orca) · [English](#english) · [MIT](LICENSE)
 
-## 为什么用 Beta Hub？（核心亮点 v1.1.6）
+## 为什么用 Beta Hub？（图文并茂 · 核心亮点 v1.1.7）
+
+### 1. 默认不打扰 · 3 秒看懂产品线总览
+![Beta Hub v1.1.7 极简总览与默认免审界面：4 Tab 顶栏、左上角动态版本号、零焦虑安心空态、产品线大白话卡片](images/v117-overview-panel.png)
+
+### 2. 大屏动态审稿台（横竖智能分屏 + 框选批注 + AI 预审 + 通过/打回）
+![Beta Hub v1.1.7 大屏动态审稿台：横屏自动上下分屏铺满、side-by-side 拼接图自动切分滑块闪烁、#1 局部框选裁剪批注、AI 预审栏与通过/跳过/打回底栏](images/v117-review-studio.png)
 
 1. **大屏动态审稿台（全类型成果一站式审核）**：
    - **UI 截图、成对对比图、左右拼接图（`side-by-side*.png`）、视频（`.mp4/.mov/.webm`）与音频**统一进入大屏审稿台；
@@ -77,10 +83,10 @@ https://github.com/a97652216-oss/beta-for-orca#v1.0.5
 Search for **Beta Hub** in Settings → Plugins or [install from Git](INSTALL.md). Verify the publisher **a97652216-oss**. The plugin runs a trusted Node.js worker with your account’s access. Review its code and permissions before enabling it.
 
 ```sh
-orca plugin install a97652216-oss/beta-for-orca@v1.1.6
+orca plugin install a97652216-oss/beta-for-orca@v1.1.7
 ```
 
-### Highlights (v1.1.6)
+### Highlights (v1.1.7)
 - **Full-screen dynamic media review studio**: inspect UI screenshots, paired comparisons, stitched `side-by-side` PNGs, videos (`.mp4/.mov/.webm` streamed via `HTTP Range 206`) and audio in one place. Landscape pairs auto-stack top/bottom to fill width, portrait pairs stay side-by-side (`Auto / Stack / Side`).
 - **Annotate anything + human Approve / Reject workflow**: draw pinpoint crop boxes (`[C]`) on any image or captured video frame (with exact timecode, pixel coordinates, and saved PNG crops), mark **Approve (`[T]`) / Skip (`[S]`) / Reject (`[R]`)** with smooth `Auto-next` and zero flicker, batch-act with `⌘Z` undo, and export or dispatch a complete `FEEDBACK.md` bundle.
 - **Opt-in zero-anxiety review + auto-clear on completion**: scanned media rests quietly in the Library; only explicit `NEEDS_BOSS_REVIEW`, opted-in rules, manually promoted items, or real `Needs you` decisions enter Pending. Completed tasks automatically clear stale review badges.
