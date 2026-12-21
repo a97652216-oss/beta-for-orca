@@ -3,7 +3,7 @@
   "publisher": "a97652216-oss",
   "id": "regia-beta",
   "name": "Beta Hub",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "Beta Hub · Orca 开源团队驾驶舱与全能动态审稿台：3秒看懂产品线总览；默认免审零焦虑、任务完成自动清标；支持大屏动态审稿（横竖智能分屏/拼接图滑块闪烁/局部框选裁剪PNG批注/视频Range206流式A-B对比与截帧批注）；支持通过/打回/跳过人工审核与批量撤销；一键导出返修包与聚类验收标准（MD/JSON），内置AI预审协同栏、意见反馈直发邮箱、Mac悬浮球与7套主题（纯本机零上传）。",
   "author": {
     "name": "阿良Beta"
@@ -61,7 +61,7 @@
       {
         "key": "queueBot",
         "title": "原队列负责人 / Legacy queue owner",
-        "description": "Orca 应用内打开 Beta Hub · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta Hub，或命令面板搜索 Beta Hub。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–5 切页（5 为动态审图）。此设置仅过滤原队列。 In Orca, use the shortcut, Beta Hub status button or palette → Beta Hub. B/F/1–5 apply in the panel outside inputs and dialogs.",
+        "description": "Orca 应用内打开 Beta Hub · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta Hub，或命令面板搜索 Beta Hub。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–4 切页（总览 / 待批 / 在做 / 已完）。此设置仅过滤原队列。 In Orca, use the shortcut, Beta Hub status button or palette → Beta Hub. B/F/1–4 apply in the panel outside inputs and dialogs.",
         "type": "string",
         "default": "",
         "maxLength": 80,
@@ -179,6 +179,16 @@
     "alt": "Beta Hub 中文界面与 Mac 桌面悬浮球，示例数据展示三位负责人和三个项目。"
   },
   "screenshots": [
+    {
+      "path": "images/v117-overview-panel.png",
+      "alt": "Beta Hub 极简总览与默认免审界面：4 Tab 顶栏、左上角动态版本号、零焦虑安心空态与产品线大白话卡片。",
+      "caption": "极简总览 · 默认免审零焦虑，3 秒看懂产品线分工"
+    },
+    {
+      "path": "images/v117-review-studio.png",
+      "alt": "Beta Hub 大屏动态审稿台：横屏自动上下分屏、拼接图自动切分滑块闪烁、局部框选裁剪批注、AI 预审栏与通过/跳过/打回底栏。",
+      "caption": "全能动态审稿台 · 智能分屏、框选批注、AI 预审与人工通过/打回"
+    },
     {
       "path": "images/desktop.jpg",
       "alt": "蓝色数字显示运行进程，橙色数字显示待批事项。悬停时出现摘要，点击后展开完整组织图。",
