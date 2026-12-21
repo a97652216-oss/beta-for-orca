@@ -33,7 +33,7 @@ export const companionHashes: Record<string, string> = {
   "Info.plist": "1dc66a5196c0799c0ce0186847eb1fa7829b2c90c8b3b6b5f65a5125edb19ef3",
   "Open.swift": "6222bfe098501326371fe1277587c8f88e5d370ae4bf39d8f2309ab2b3013da5",
   "Panel.swift": "615f2a580b7a5b6cf247b746803eecfdfcc23eafe91b45bf2154457feaa8021e",
-  "TeamMap.swift": "5e2465c5e20930891f819c92452376deafc703f6c991ab0eeaef1804c6cceabe",
+  "TeamMap.swift": "85d60f0e205e83e2f115c23e48c3850e8c5de02e34ed4b1b63f791b8a10b2c94",
   "main.swift": "dbb8506a35db976438acb0d91da00e0f9dfbed3b044469314783934115345fe0"
 }
 const home = homedir()
