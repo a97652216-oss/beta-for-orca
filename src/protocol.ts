@@ -106,6 +106,7 @@ export type Bot = {
   /** La sessione del bot nella sua casa, se Orca la elenca: dice se sta lavorando adesso. */
   sessione: { stato: string; da: number | null; percorso: string; terminale: string | null } | null
   chat: { ultimaAttivita: number | null; ultimoDetto: string; ultimaRichiesta: string }[]
+  chatTargets?: { id: string; title: string; home: boolean; closed: boolean }[]
   item: {
     uid: string
     numero: number
@@ -229,7 +230,7 @@ export type Board = {
   sessions: MatrixTask[]; pending: ItemRow[]; completed: ItemRow[]; review: ItemRow[]
   partial: boolean; historyPartial: boolean; unclear: number
 }
-export type Bersaglio = { itemKey?: string; workspace?: string; percorso: string | null; terminale: string | null; server?: string }
+export type Bersaglio = { botChat?: { bot: string; chat: string }; itemKey?: string; workspace?: string; percorso: string | null; terminale: string | null; server?: string }
 
 export type Attesa = {
   /** Stabile finché la stessa cosa aspetta: serve a non ripetere l'avviso. */
@@ -363,6 +364,7 @@ export type Quadro = {
   pinIssues?: string[]
   board?: Board
   matrix?: MatrixTask[]
+  catalog?: MatrixTask[]
   matrixPartial?: boolean
   quando: number
   /** Le animazioni sono spente nelle impostazioni: il pannello si comporta come con «riduci movimento». */

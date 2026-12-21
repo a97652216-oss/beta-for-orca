@@ -1,3 +1,31 @@
+# 1.0.8
+
+- P0 配置迁移受控隔离补齐：`auto / status / import` 三个迁移通道统一收进 `isMigrationDisabled` 与 `isIsolatedTestMode` 隔离守卫，禁用或隔离模式下全通道零文件系统访问、绝不回退真实 `storage.json`。
+- Boss 头像破图修复：`panel/edizione.js` 改用内联 SVG Data URI，并在 `panel/organization.js` / `panel/regia.js` / `panel/beta.css` 补齐 `onerror` 文字徽章（`B`）降级，杜绝任何相对路径 404 破图。
+- 260px 顶栏标题完整展示与悬浮球去重：`#toggle` 禁止收缩截断（保完整「Beta Hub」），悬浮球引导大卡 `#orb-guide` 展开时自动隐藏顶栏 `#orb-pill` 胶囊，避免窄栏按钮重复。
+- 单测环境解耦：迁移单测显式注入独立 `env` 与 `allowedRoots`，不再依赖宿主 `HOME` 或全局环境变量，稳定全绿通过。
+- 同步 `companion/Info.plist` 版本 `1.0.8`（build `12`）与 `src/orbInstaller.ts` 8 文件 SHA-256 校验清单。
+
+# 1.0.7
+
+- 组织图严格固定 3 行（Boss → 统筹 → 全部其余 Bot 单排动态等比缩放），严禁在窄侧栏折成多排。
+- 项目区域收敛为默认折叠的紧凑「项目摘要」入口（展示项目数与运行/待命状态胶囊，点击展开按负责人分组的细项），首屏聚焦 3 行组织图与运行态。
+- 顶栏新增显性桌面悬浮球状态与安装/启动胶囊按钮（`#orb-pill`），实时探测并展示安装、启动或诊断状态。
+- Mac 悬浮球 `BetaOrb` 团队图中所有 Bot 节点支持点击精准跳转到 Orca 中该 Bot 对应的活跃会话或唯一主聊天（复用 `orca bot chats open --bot --focus` 协议，绝不退回工作区跳转），并同步更新 8 文件 SHA-256 校验摘要。
+- P0 配置迁移安全加固：`panel/regia.js` 与 `src/storageMigration.ts` 先判 `MIGRATION_MARKER`、已有配置与禁用开关再解析/探测旧路径，已迁移或禁用时零访问旧 `storage.json`；新增受控宿主环境变量 `BETA_HUB_DISABLE_AUTO_MIGRATION` 与受限合成路径 `BETA_HUB_LEGACY_STORAGE_PATH`（路径非法或越界时不回退真实旧配置）。
+
+# 1.0.6
+
+修复桌面悬浮球随附源码 SHA-256 校验与本机/广场双路径解析，保留完整校验并展示可诊断错误原因。首次切换到公开版标识时支持只读安全迁移同机 `local.regia-beta` 配置（不覆盖已有设置），并在「调整看板」提供手动导入入口。未手动固定统筹时默认选择 Orca Bot 列表第一项；组织图改为 Boss / 统筹 / 其他负责人三行响应式网格分布，彻底消除窄侧栏下卡片挤成空圆圈的问题。新增全量项目目录读取，真实展示 Orca 已有项目并区分「暂无关联项目」与「读取失败」。补齐 260px / 320px / 480px 窄侧栏安全内边距与胶囊排布，消除左侧裁切。
+
+Updated bundled companion SHA-256 verification and dual-path resolution with structured diagnostics. Added safe read-only migration from same-machine `local.regia-beta` storage without overwriting existing settings. Unset coordinator now defaults to the first Bot in Orca's Bot list, with a responsive 3-row grid for owners that prevents narrow-sidebar collapse. Added full project catalog reading distinguishing empty links from read failures, and fixed narrow-sidebar left-edge clipping across 260px / 320px / 480px.
+
+# 1.0.5
+
+展开后显示时长的新默认值为1秒，保留已有1–60秒设置，悬停触发仍为0.32秒。项目卡仅计运行中的线程，0不显示计数。Bot在做卡片区分主对话和具体会话，通过Bot与会话ID精确定位；未知、歧义或打开失败不回退普通工作区。沿用现有预览页码回执协议。
+
+New installations use a one-second display duration; existing choices remain unchanged. Project counts include only working threads. Local Bot cards distinguish the main chat from named sessions and revalidate exact targets before opening, without a workspace fallback.
+
 # 1.0.4
 
 默认深色主题只用金色边框标出活跃任务，连线有独立的底线、流动光点和拖尾。总览分开显示项目数和运行会话数。点负责人可查看每条会话的标题与耗时。项目活动时点亮对应分组与连线，橙色角标同时保留待批提示。归属不明使用灰色点线。同步不完整时暂停连线动效。

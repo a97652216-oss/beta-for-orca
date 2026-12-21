@@ -67,6 +67,12 @@ app.setActivationPolicy(.accessory)
         let size=NSSize(width:n==0 ? 319:369,height:n==0 ? 243:474)
         try render(Deck(m:model),size,directory.appendingPathComponent("view\(n).png"))
     }
+    model.s.jobs=[
+        Entry(id:"mixed-live",project:"Mixed",name:"Working",state:"working",stamp:Date().timeIntervalSince1970*1000),
+        Entry(id:"mixed-wait",project:"Mixed",name:"Waiting",state:"waiting",stamp:Date().timeIntervalSince1970*1000),
+        Entry(id:"zero",project:"Zero",name:"Waiting only",state:"waiting",stamp:Date().timeIntervalSince1970*1000)]
+    model.tab=0;model.compact=false
+    try render(Deck(m:model),CGSize(width:369,height:474),directory.appendingPathComponent("mixed-zero.png"))
     let c=Controller(),p=c.panel(NSSize(width:62,height:62))
     precondition(p.styleMask.contains(.nonactivatingPanel) && p.isFloatingPanel && !p.hidesOnDeactivate && p.level == .floating)
     c.isolated=true;c.settings.hidden=false;c.settings.sync=true;c.settings.hover=true;c.settings.style = .leave;c.orb=p;c.sheet=c.panel(NSSize(width:369,height:474));c.inside=true
@@ -87,6 +93,10 @@ app.setActivationPolicy(.accessory)
     spin(2.75);precondition(c.visible)
     spin(0.42);precondition(!c.visible)
     print("3s: open at 2.75, closed at",Date().timeIntervalSince(zero))
+    c.settings.seconds=1;c.toggle()
+    spin(0.80);precondition(c.visible)
+    spin(0.40);precondition(!c.visible)
+    print("1s: visible at 0.80, closed at 1.20; custom 3s behavior retained")
     c.hit.down = .zero;c.beginPress();spin(0.45)
     precondition(c.held && c.visible && c.deadline==nil)
     c.hit.down=nil;c.finishPress(false);precondition(!c.visible)
@@ -105,6 +115,12 @@ app.setActivationPolicy(.accessory)
     precondition(!SidebarSignal.valid(1000,4500) && SidebarSignal.valid(1000,4499) && !SidebarSignal.valid(1001,1000))
     let suite="cc.aiopc.beta.orb-test-"+UUID().uuidString
     let prefs=UserDefaults(suiteName:suite)!
+    precondition(Preferences(prefs).seconds==1)
+    for value in [1,3,17,60] {
+        prefs.set(value,forKey:"seconds")
+        precondition(Preferences(prefs).seconds==value)
+    }
+    print("Fresh default 1s; persisted 1/3/17/60 retained")
     c.settings.seconds=17;c.settings.save(prefs)
     let roundtrip=Preferences(prefs)
     precondition(roundtrip.seconds==17 && roundtrip.style == .stay && !roundtrip.sync)

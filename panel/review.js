@@ -1,0 +1,1989 @@
+// Beta Hub 1.1.0 · Full Dynamic Review Studio
+// Supports: collapsible project groups, batch approve/reject + batch undo,
+// pinpoint PNG crop annotations, HTTP Range 206 video/audio playback + A/B sync + frame capture,
+// auto-pass rules, unified feedback bundle dispatch, and dual-screen dedupe.
+
+const STATUS_META = {
+  pending: { label: '待审', cls: 'is-pending' },
+  stale: { label: '新版本待复审', cls: 'is-stale' },
+  take: { label: '已通过', cls: 'is-take' },
+  needs_work: { label: '打回', cls: 'is-needs_work' },
+  skip: { label: '跳过', cls: 'is-skip' },
+  auto_pass: { label: '已免审', cls: 'is-auto_pass' },
+  auto_archived: { label: '已自动归档', cls: 'is-auto_archived' },
+  library: { label: '素材库', cls: 'is-library' }
+}
+
+const STATUS_FILTERS = [
+  ['unreviewed', '仅待审'],
+  ['all', '全部'],
+  ['needs_work', '打回'],
+  ['take', '已通过'],
+  ['skip', '跳过'],
+  ['archived', '已归档/免审']
+]
+
+const RECIPIENTS = [
+  ['copy_only', '仅本地落盘并复制（默认）'],
+  ['bot:白老板 ·  总调度', '白老板 · 总调度'],
+  ['bot:包公 · 质量验收', '包公 · 质量验收'],
+  ['bot:老乔 ·  产品开发', '老乔 · 产品开发'],
+  ['bot:老宫 · 视觉总监', '老宫 · 视觉总监']
+]
+
+const COLLAPSE_STORAGE_KEY = 'beta.review.collapsed.v1'
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+const fmtTime = (ms) => {
+  if (!ms) return ''
+  try {
+    const d = new Date(ms)
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  } catch {
+    return ''
+  }
+}
+
+const fmtBytes = (n) => {
+  const v = Number(n) || 0
+  if (v < 1024) return `${v}B`
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)}KB`
+  return `${(v / (1024 * 1024)).toFixed(1)}MB`
+}
+
+const fmtTimecode = (sec) => {
+  const s = Math.max(0, Number(sec) || 0)
+  const mm = Math.floor(s / 60)
+  const ss = Math.floor(s % 60)
+  const ms = Math.round((s - Math.floor(s)) * 1000)
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(ms).padStart(3, '0')}`
+}
+
+function loadCollapsedSet() {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? new Set(parsed.filter((x) => typeof x === 'string')) : null
+  } catch {
+    return null
+  }
+}
+
+function saveCollapsedSet(set) {
+  try {
+    localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify([...set]))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Compute rendered image content rect inside an <img> box (respecting object-fit: contain).
+ */
+function getRenderedImageBox(img) {
+  const rect = img.getBoundingClientRect()
+  const nw = img.naturalWidth || rect.width
+  const nh = img.naturalHeight || rect.height
+  if (!nw || !nh || !rect.width || !rect.height) {
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, nw, nh }
+  }
+  const fit = getComputedStyle(img).objectFit || 'fill'
+  if (fit !== 'contain') {
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, nw, nh }
+  }
+  const scale = Math.min(rect.width / nw, rect.height / nh)
+  const w = nw * scale
+  const h = nh * scale
+  return {
+    left: rect.left + (rect.width - w) / 2,
+    top: rect.top + (rect.height - h) / 2,
+    width: w,
+    height: h,
+    nw,
+    nh
+  }
+}
+
+export function createReviewController(transport, opts = {}) {
+  const savedCollapsed = loadCollapsedSet()
+  const state = {
+    data: opts.initialData || null,
+    viewMode: 'queue', // 'queue' (opt-in 待批) | 'library' (静默素材库)
+    filter: 'unreviewed',
+    mediaFilter: 'all', // all | ui | video | other
+    groupFilter: '', // '' or specific product group
+    search: '',
+    selectedId: '',
+    compareMode: 'sbs', // sbs | slider | flip
+    splitLayout: 'auto', // auto | stack | side
+    mediaDims: new Map(), // key: `${id}:${side}` -> { w, h }
+    flipShow: 'after',
+    sliderPct: 50,
+    splitRatio: 0.5,
+    splitCache: new Map(), // key: `${id}:${versionKey}:${ratio}` -> { before, after }
+    zoom: 1,
+    autoNext: true,
+    cropMode: false,
+    highlightCropId: '',
+    videoRate: 1,
+    videoMuted: false,
+    checkedIds: new Set(),
+    collapsedGroups: savedCollapsed || new Set(),
+    collapsedInitialized: savedCollapsed !== null,
+    undoStack: [],
+    thumbs: new Map(), // key: `${id}:${versionKey}:${side}` -> dataUrl
+    freshIds: new Set(),
+    notice: '',
+    stageOpen: Boolean(opts.standalone),
+    flipTimer: null
+  }
+
+  let root = null
+  let lastRenderSig = ''
+  let destroyed = false
+  let noticeTimer = null
+
+  function setNotice(msg) {
+    state.notice = msg || ''
+    clearTimeout(noticeTimer)
+    const el = root?.querySelector('.rv-notice')
+    if (el) el.textContent = state.notice
+    if (msg) {
+      noticeTimer = setTimeout(() => {
+        state.notice = ''
+        const n = root?.querySelector('.rv-notice')
+        if (n) n.textContent = ''
+      }, 4200)
+    }
+  }
+
+  function itemsList() {
+    return state.data?.items || []
+  }
+
+  function filteredItems() {
+    const q = state.search.trim().toLowerCase()
+    return itemsList().filter((it) => {
+      if (state.mediaFilter !== 'all' && it.mediaType !== state.mediaFilter) return false
+      if (state.groupFilter && it.group !== state.groupFilter) return false
+      if (state.viewMode === 'queue') {
+        if (!it.inQueue) return false
+        if (state.filter === 'unreviewed') {
+          if (it.status !== 'pending' && it.status !== 'stale') return false
+        } else if (state.filter === 'archived') {
+          if (it.status !== 'auto_pass' && it.status !== 'auto_archived') return false
+        } else if (state.filter !== 'all' && it.status !== state.filter) {
+          return false
+        }
+      } else {
+        // library mode: show all quiet/archived/reviewed assets without flooding queue
+        if (state.filter === 'needs_work' && it.status !== 'needs_work') return false
+        else if (state.filter === 'take' && it.status !== 'take') return false
+        else if (state.filter === 'skip' && it.status !== 'skip') return false
+        else if (state.filter === 'archived' && it.status !== 'auto_pass' && it.status !== 'auto_archived') return false
+      }
+      if (!q) return true
+      return [it.id, it.title, it.group, it.sourceFolder, it.desc, it.priority, it.before?.name, it.after?.name]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    })
+  }
+
+  function renderSig() {
+    const d = state.data
+    const itemsSig = (d?.items || [])
+      .map((i) => `${i.id}:${i.versionKey}:${i.status}:${i.inQueue ? 1 : 0}:${i.note}:${(i.crops || []).length}`)
+      .join('|')
+    return JSON.stringify([
+      d?.scanHash || '',
+      itemsSig,
+      state.viewMode,
+      state.filter,
+      state.mediaFilter,
+      state.groupFilter,
+      state.search,
+      state.selectedId,
+      state.compareMode,
+      state.splitLayout,
+      state.flipShow,
+      state.zoom,
+      state.stageOpen,
+      state.cropMode,
+      state.highlightCropId,
+      state.videoRate,
+      state.videoMuted,
+      [...state.checkedIds].sort().join(','),
+      [...state.collapsedGroups].sort().join(','),
+      state.undoStack.length
+    ])
+  }
+
+  function initDefaultCollapse() {
+    if (state.collapsedInitialized) return
+    const items = itemsList()
+    if (!items.length) return
+    const groupOrder = []
+    const unreviewedGroups = new Set()
+    for (const it of items) {
+      const g = it.group || '其他'
+      if (!groupOrder.includes(g)) groupOrder.push(g)
+      if (it.status === 'pending' || it.status === 'stale') unreviewedGroups.add(g)
+    }
+    const openGroup = groupOrder.find((g) => unreviewedGroups.has(g)) || groupOrder[0]
+    state.collapsedGroups = new Set(groupOrder.filter((g) => g !== openGroup))
+    state.collapsedInitialized = true
+  }
+
+  function ensureSelection() {
+    const items = itemsList()
+    if (!items.length) {
+      state.selectedId = ''
+      return
+    }
+    const hashId = opts.standalone ? decodeURIComponent(String(location.hash || '').replace(/^#/, '')) : ''
+    if (!state.selectedId && hashId && items.some((x) => x.id === hashId)) {
+      state.selectedId = hashId
+      return
+    }
+    if (!state.selectedId || !items.some((x) => x.id === state.selectedId)) {
+      const pool = filteredItems()
+      const first = pool[0] || items.find((x) => x.status === 'pending' || x.status === 'stale') || items[0]
+      state.selectedId = first ? first.id : ''
+    }
+  }
+
+  function updateData(nextData, { force = false } = {}) {
+    if (!nextData) return false
+    if (opts.standalone && typeof nextData.theme === 'string' && nextData.theme) {
+      document.documentElement.dataset.theme = nextData.theme
+    }
+    const prevIds = new Set(itemsList().map((i) => `${i.id}:${i.versionKey}`))
+    const arrived = new Set()
+    if (state.data) {
+      for (const it of nextData.items || []) {
+        if (!prevIds.has(`${it.id}:${it.versionKey}`) && it.status !== 'auto_pass') arrived.add(it.id)
+      }
+    }
+    state.data = nextData
+    state.freshIds = arrived
+    const validIds = new Set((nextData.items || []).map((i) => i.id))
+    for (const id of [...state.checkedIds]) {
+      if (!validIds.has(id)) state.checkedIds.delete(id)
+    }
+    initDefaultCollapse()
+    ensureSelection()
+    const sig = renderSig()
+    if (!force && sig === lastRenderSig) return false
+    if (root) render()
+    return true
+  }
+
+  function imgSrc(item, side = 'before') {
+    if (!item || item.mediaType !== 'ui') return ''
+    if (transport.imageUrl) return transport.imageUrl(item.id, side)
+    const key = `${item.id}:${item.versionKey}:${side}`
+    return state.thumbs.get(key) || ''
+  }
+
+  function mediaSrc(item, side = 'before') {
+    if (!item) return ''
+    if (transport.mediaUrl) return transport.mediaUrl(item.id, side)
+    const base = state.data?.serverUrl || ''
+    if (!base) return ''
+    try {
+      const u = new URL(base)
+      const tok = u.searchParams.get('t') || ''
+      return `${u.origin}/media/${encodeURIComponent(item.id)}/${encodeURIComponent(side)}?t=${encodeURIComponent(tok)}`
+    } catch {
+      return ''
+    }
+  }
+
+  function cropSrc(crop) {
+    if (!crop) return ''
+    if (transport.cropUrl) return transport.cropUrl(crop.id)
+    const base = state.data?.serverUrl || ''
+    if (!base) return ''
+    try {
+      const u = new URL(base)
+      const tok = u.searchParams.get('t') || ''
+      return `${u.origin}/crop/${encodeURIComponent(crop.id)}?t=${encodeURIComponent(tok)}`
+    } catch {
+      return ''
+    }
+  }
+
+  async function hydrateThumbs(items) {
+    if (!transport.getThumbnail) return
+    for (const item of items) {
+      if (item.mediaType !== 'ui') continue
+      const sides = item.after ? ['before', 'after'] : ['before']
+      for (const side of sides) {
+        const key = `${item.id}:${item.versionKey}:${side}`
+        if (state.thumbs.has(key)) continue
+        try {
+          const res = await transport.getThumbnail(item.id, side)
+          if (destroyed) return
+          if (res?.ok && typeof res.url === 'string') {
+            state.thumbs.set(key, res.url)
+            root?.querySelectorAll(`img[data-rv-thumb="${key}"]`).forEach((img) => {
+              if (img.getAttribute('src') !== res.url) img.setAttribute('src', res.url)
+            })
+            root?.querySelectorAll(`img[data-rv-stage="${item.id}:${side}"]`).forEach((img) => {
+              if (img.getAttribute('src') !== res.url) img.setAttribute('src', res.url)
+            })
+          }
+        } catch {
+          // ignore thumb read errors cleanly
+        }
+      }
+    }
+  }
+
+  function render() {
+    if (!root) return
+    ensureSelection()
+    lastRenderSig = renderSig()
+
+    const d = state.data
+    const stats = d?.stats || {
+      total: 0,
+      inQueue: 0,
+      pending: 0,
+      stale: 0,
+      take: 0,
+      needs_work: 0,
+      skip: 0,
+      auto_pass: 0,
+      archived: 0,
+      library: 0,
+      unreviewed: 0,
+      reviewed: 0
+    }
+    const queueCount = Number(stats.unreviewed ?? 0)
+    const libCount = Math.max(0, Number(stats.total ?? 0))
+    const filtered = filteredItems()
+    const cur = itemsList().find((x) => x.id === state.selectedId) || null
+    const ruleCount = (d?.optIn?.rules?.length || 0) + (d?.autoPass?.rules?.length || 0)
+
+    const groups = new Map()
+    for (const it of filtered) {
+      const g = it.group || '其他'
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g).push(it)
+    }
+
+    const listHtml = filtered.length
+      ? [...groups.entries()]
+          .map(([g, arr]) => {
+            const collapsed = state.viewMode === 'library' && state.collapsedGroups.has(g) && !state.search.trim() && !state.groupFilter
+            const unrevCount = arr.filter((x) => x.inQueue && (x.status === 'pending' || x.status === 'stale')).length
+            const cards = collapsed
+              ? ''
+              : arr
+                  .map((it) => {
+                    const meta = STATUS_META[it.status] || STATUS_META.library
+                    const thumbKey = `${it.id}:${it.versionKey}:before`
+                    const thumbUrl = imgSrc(it, 'before')
+                    const freshCls = state.freshIds.has(it.id) ? 'is-fresh' : ''
+                    const selCls = it.id === state.selectedId ? 'is-selected' : ''
+                    const checked = state.checkedIds.has(it.id)
+                    const cropCount = (it.crops || []).length
+                    const thumbHtml =
+                      it.mediaType === 'video'
+                        ? `<span class="rv-media-icon">🎬</span>`
+                        : it.kind === 'audio_single'
+                        ? `<span class="rv-media-icon">🎵</span>`
+                        : thumbUrl
+                        ? `<img data-rv-thumb="${esc(thumbKey)}" src="${esc(thumbUrl)}" alt="${esc(it.title)}" />`
+                        : `<span>图</span>`
+                    const subParts = [
+                      it.sourceFolder || it.priority,
+                      it.mediaType === 'video' ? `视频 ${fmtBytes(it.before?.size)}` : it.kind === 'audio_single' ? `音频 ${fmtBytes(it.before?.size)}` : fmtTime(it.latestMtimeMs)
+                    ].filter(Boolean)
+                    return `<div class="rv-card ${selCls} ${freshCls}" data-rv-select="${esc(it.id)}" role="button" tabindex="0">
+                      <label class="rv-check-wrap" title="选中用于批量操作">
+                        <input type="checkbox" data-rv-check="${esc(it.id)}" ${checked ? 'checked' : ''} />
+                      </label>
+                      <div class="rv-thumb">${thumbHtml}</div>
+                      <div class="rv-card-meta">
+                        <div class="rv-card-top">
+                          <span class="rv-card-title" title="${esc(it.title)}">${esc(it.title)}</span>
+                          <span class="rv-pill ${meta.cls}">${meta.label}</span>
+                        </div>
+                        <div class="rv-card-sub" title="${esc(subParts.join(' · '))}">
+                          <span>${esc(subParts.join(' · '))}</span>
+                          ${cropCount ? `<span class="rv-crop-tag">✎${cropCount}</span>` : ''}
+                          ${it.aiReview ? `<span class="rv-ai-mini" title="${esc(it.aiReview.summary)}">AI:${esc(it.aiReview.verdict)}</span>` : ''}
+                        </div>
+                        ${
+                          opts.standalone
+                            ? ''
+                            : `<div class="rv-card-actions">
+                                <button type="button" class="rv-link-btn" data-rv-open="${esc(it.id)}">${it.mediaType === 'video' ? '大屏播放' : '预览'}</button>
+                                ${
+                                  it.inQueue
+                                    ? `<button type="button" class="rv-link-btn is-muted" data-rv-exclude-optin="${esc(it.id)}">移出待批</button>`
+                                    : `<button type="button" class="rv-link-btn" data-rv-include-optin="${esc(it.id)}">加入待批</button>`
+                                }
+                              </div>`
+                        }
+                      </div>
+                    </div>`
+                  })
+                  .join('')
+
+            return `<div class="rv-group">
+              <div class="rv-grp-head">
+                <button type="button" class="rv-grp-toggle" data-rv-toggle-group="${esc(g)}" aria-expanded="${!collapsed}">
+                  <span class="rv-grp-arrow">${collapsed ? '▸' : '▾'}</span>
+                  <strong>${esc(g)}</strong>
+                  <span class="rv-grp-count">${arr.length}</span>
+                  ${unrevCount ? `<span class="rv-grp-unrev">待审 ${unrevCount}</span>` : ''}
+                </button>
+                <span class="rv-grp-acts">
+                  <button type="button" class="rv-mini-btn is-take" data-rv-grp-batch="take" data-rv-grp="${esc(g)}" title="整组一键通过">组过</button>
+                  <button type="button" class="rv-mini-btn is-reject" data-rv-grp-batch="needs_work" data-rv-grp="${esc(g)}" title="整组一键打回">组打回</button>
+                </span>
+              </div>
+              ${cards}
+            </div>`
+          })
+          .join('')
+      : state.viewMode === 'queue'
+      ? `<div class="rv-calm-empty">
+          <div class="rv-calm-icon">✓</div>
+          <strong>当前没有需要你拍板的事项</strong>
+          <p>默认不打扰：${libCount} 个交付素材静默收在「素材库」，<br/>已完成任务会自动清空待审标记。</p>
+          <div class="rv-calm-acts">
+            <button type="button" class="rv-btn" data-rv-mode-tab="library">浏览素材库 (${libCount})</button>
+            <button type="button" class="rv-btn" data-rv-action="autopass-rules">审核规则${ruleCount ? ` (${ruleCount})` : ''}</button>
+          </div>
+        </div>`
+      : `<div class="rv-empty">${stats.total ? '当前筛选下无匹配素材。' : '未扫描到文件。可在设置中配置 reviewDirs。'}</div>`
+
+    const batchBarHtml = state.checkedIds.size
+      ? `<div class="rv-batch-bar">
+          <span>已选 <b>${state.checkedIds.size}</b> 项</span>
+          <button type="button" class="rv-mini-btn is-take" data-rv-sel-batch="take">✓ 通过</button>
+          <button type="button" class="rv-mini-btn is-reject" data-rv-sel-batch="needs_work">✎ 打回</button>
+          <button type="button" class="rv-mini-btn" data-rv-sel-batch="skip">× 跳过</button>
+          <button type="button" class="rv-mini-btn" data-rv-sel-batch="auto_pass">免审</button>
+          <button type="button" class="rv-mini-btn" data-rv-sel-batch="clear">取消</button>
+        </div>`
+      : ''
+
+    const stageHtml = cur ? renderStageHtml(cur) : `<div class="rv-empty">从左侧选择一条素材即可预览或批注</div>`
+    const feedbackCount = itemsList().filter((i) => i.status === 'needs_work' || (i.crops || []).length > 0).length
+    const showControls = state.viewMode === 'library' || filtered.length > 0 || Boolean(state.search.trim())
+
+    root.className = `rv-root ${opts.standalone ? 'rv-standalone' : ''} ${state.stageOpen ? 'is-stage-open' : ''}`
+    root.innerHTML = `
+      <div class="rv-head">
+        <div class="rv-mode-tabs" role="tablist" aria-label="审稿模式">
+          <button type="button" class="${state.viewMode === 'queue' ? 'is-active' : ''}" data-rv-mode-tab="queue">待批 ${queueCount}</button>
+          <button type="button" class="${state.viewMode === 'library' ? 'is-active' : ''}" data-rv-mode-tab="library">素材库 ${libCount}</button>
+        </div>
+        <button type="button" class="rv-btn" data-rv-action="refresh">刷新</button>
+        ${state.undoStack.length ? `<button type="button" class="rv-btn" data-rv-action="undo">↶ 撤销</button>` : ''}
+        <button type="button" class="rv-btn" data-rv-action="autopass-rules">规则${ruleCount ? ` (${ruleCount})` : ''}</button>
+        ${opts.standalone ? `<button type="button" class="rv-btn" data-rv-action="suggest-mail" title="有好的改进建议？直接发邮件到 a97652216@gmail.com">建议</button>` : ''}
+        ${opts.standalone ? `<button type="button" class="rv-btn" data-rv-action="move-window">独立窗口</button>` : `<button type="button" class="rv-btn is-primary" data-rv-action="open-full">大屏</button>`}
+        ${feedbackCount ? `<button type="button" class="rv-btn is-accent" data-rv-action="export">返修包 (${feedbackCount})</button>` : `<button type="button" class="rv-btn" data-rv-action="export">返修包</button>`}
+      </div>
+      <div class="rv-notice" role="status">${esc(state.notice)}</div>
+      <div class="rv-body">
+        <section class="rv-list-pane">
+          ${
+            showControls
+              ? `<div class="rv-controls">
+                  <div class="rv-search-row">
+                    <input class="rv-search" type="search" data-rv-search placeholder="搜索项目、目录或文件名…" value="${esc(state.search)}" />
+                    <select class="rv-status-select" data-rv-filter-select aria-label="状态筛选">
+                      ${STATUS_FILTERS.map(([f, lbl]) => `<option value="${f}"${state.filter === f ? ' selected' : ''}>${lbl}</option>`).join('')}
+                    </select>
+                  </div>
+                  ${
+                    state.groupFilter
+                      ? `<div class="rv-active-filter">当前产品线：<b>${esc(state.groupFilter)}</b> <button type="button" class="rv-link-btn" data-rv-clear-group>全部</button></div>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+          <div class="rv-list">${listHtml}</div>
+          ${batchBarHtml}
+        </section>
+        <section class="rv-stage-pane">${stageHtml}</section>
+      </div>
+    `
+
+    bindEvents(cur)
+    void hydrateThumbs(filtered.filter((x) => x.mediaType === 'ui').slice(0, 30))
+    if (cur && cur.mediaType === 'ui') void hydrateThumbs([cur])
+  }
+
+  function renderCropOverlays(it, side) {
+    const list = (it.crops || []).filter((c) => c.side === side || (side === 'before' && !it.after && c.side === 'single'))
+    if (!list.length) return ''
+    return `<div class="rv-crop-layer">
+      ${list
+        .map((c) => {
+          const r = c.normRect || { x: 0, y: 0, w: 0, h: 0 }
+          const hi = c.id === state.highlightCropId ? 'is-hi' : ''
+          return `<div class="rv-crop-box ${hi}" data-rv-hi-crop="${esc(c.id)}" style="left:${(r.x * 100).toFixed(2)}%;top:${(r.y * 100).toFixed(2)}%;width:${(r.w * 100).toFixed(2)}%;height:${(r.h * 100).toFixed(2)}%" title="${esc(c.note || `#${c.idx}`)}">
+            <span class="rv-crop-num">#${c.idx}</span>
+          </div>`
+        })
+        .join('')}
+    </div>`
+  }
+
+  function renderCropsStrip(it) {
+    const crops = it.crops || []
+    if (!crops.length) return ''
+    return `<div class="rv-crops-bar">
+      ${crops
+        .map((c) => {
+          const url = cropSrc(c)
+          const hi = c.id === state.highlightCropId ? 'is-hi' : ''
+          return `<div class="rv-crop-chip ${hi}" data-rv-hi-crop="${esc(c.id)}">
+            ${url ? `<img src="${esc(url)}" alt="#${c.idx}" />` : `<span class="rv-crop-ph">#${c.idx}</span>`}
+            <div class="rv-crop-chip-txt">
+              <b>#${c.idx}${c.timecode ? ` @ ${esc(c.timecode)}` : ''}</b>
+              <small>${esc(c.note || `${c.pxRect?.w || 0}×${c.pxRect?.h || 0}`)}</small>
+            </div>
+            <button type="button" class="rv-crop-del" data-rv-del-crop="${esc(c.id)}" title="删除此条批注">×</button>
+          </div>`
+        })
+        .join('')}
+    </div>`
+  }
+
+  function isLandscapePair(it, splitPair = null) {
+    if (state.splitLayout === 'stack') return true
+    if (state.splitLayout === 'side') return false
+    if (splitPair && splitPair.w > 0 && splitPair.h > 0) return splitPair.w > splitPair.h
+    // Auto: landscape (w > h) stacks top/bottom to maximize width; portrait stays side-by-side
+    const dAfter = state.mediaDims.get(`${it.id}:after`)
+    const dBefore = state.mediaDims.get(`${it.id}:before`)
+    const d = dAfter || dBefore
+    if (d && d.w > 0 && d.h > 0) return d.w > d.h
+    return false
+  }
+
+  function recordMediaDim(it, side, w, h) {
+    if (!it || !w || !h) return
+    const key = `${it.id}:${side}`
+    const prev = state.mediaDims.get(key)
+    if (prev && prev.w === w && prev.h === h) return
+    state.mediaDims.set(key, { w, h })
+    if (state.splitLayout === 'auto' && state.selectedId === it.id) {
+      const grid = root?.querySelector('.rv-sbs, .rv-video-grid')
+      if (grid && it.after) {
+        grid.classList.toggle('is-stack', w > h)
+      }
+    }
+  }
+
+  function renderVideoStage(it) {
+    const hasPair = Boolean(it.after)
+    const bUrl = mediaSrc(it, 'before')
+    const aUrl = hasPair ? mediaSrc(it, 'after') : ''
+    const stackCls = hasPair && isLandscapePair(it) ? 'is-stack' : ''
+    return `
+      <div class="rv-video-toolbar">
+        <button type="button" class="rv-btn is-primary" data-rv-vid="play-toggle">▶ 同步播放 / 暂停</button>
+        <button type="button" class="rv-btn" data-rv-vid="mute-toggle">${state.videoMuted ? '🔇 已静音' : '🔊 有声'}</button>
+        <button type="button" class="rv-btn" data-rv-vid="step-back" title="微步后退 1/30 秒（非容器精确帧率）">← -1/30s</button>
+        <button type="button" class="rv-btn" data-rv-vid="step-fwd" title="微步前进 1/30 秒（非容器精确帧率）">+1/30s →</button>
+        <div class="rv-seg">
+          ${[0.5, 1, 1.5, 2]
+            .map((r) => `<button type="button" class="${state.videoRate === r ? 'is-active' : ''}" data-rv-vid-rate="${r}">${r}x</button>`)
+            .join('')}
+        </div>
+        ${
+          hasPair
+            ? `<div class="rv-seg" title="分屏方向：横屏自动上下铺满，竖屏左右并排">
+                <button type="button" class="${state.splitLayout === 'auto' ? 'is-active' : ''}" data-rv-layout="auto">自动</button>
+                <button type="button" class="${state.splitLayout === 'stack' ? 'is-active' : ''}" data-rv-layout="stack">上下</button>
+                <button type="button" class="${state.splitLayout === 'side' ? 'is-active' : ''}" data-rv-layout="side">左右</button>
+              </div>`
+            : ''
+        }
+        <button type="button" class="rv-btn is-accent" data-rv-vid="capture-frame">✂ 截取当前帧并框选 [C]</button>
+      </div>
+      <div class="rv-video-grid ${hasPair ? stackCls : 'is-single'}">
+        <div class="rv-frame">
+          <div class="rv-frame-head"><span>${esc(it.before.label)} · ${esc(it.before.name)}</span><span>${fmtBytes(it.before.size)}</span></div>
+          <div class="rv-video-wrap">
+            ${bUrl ? `<video data-rv-video="before" controls crossorigin="anonymous" preload="metadata" ${state.videoMuted ? 'muted' : ''} src="${esc(bUrl)}"></video>` : `<div class="rv-empty">请点击「大屏审图」流式播放视频</div>`}
+          </div>
+        </div>
+        ${
+          hasPair
+            ? `<div class="rv-frame">
+                <div class="rv-frame-head"><span>${esc(it.after.label)} · ${esc(it.after.name)}</span><span>${fmtBytes(it.after.size)}</span></div>
+                <div class="rv-video-wrap">
+                  ${aUrl ? `<video data-rv-video="after" controls crossorigin="anonymous" preload="metadata" ${state.videoMuted ? 'muted' : ''} src="${esc(aUrl)}"></video>` : `<div class="rv-empty">加载中…</div>`}
+                </div>
+              </div>`
+            : ''
+        }
+      </div>
+    `
+  }
+
+  function renderAudioStage(it) {
+    const bUrl = mediaSrc(it, 'before')
+    return `<div class="rv-audio-stage">
+      <div class="rv-audio-icon">🎵</div>
+      <strong>${esc(it.before.name)}</strong>
+      <small>${esc(it.sourceFolder)} · ${fmtBytes(it.before.size)}</small>
+      ${bUrl ? `<audio controls preload="metadata" src="${esc(bUrl)}"></audio>` : `<div class="rv-empty">请点击「大屏审图」试听音频</div>`}
+    </div>`
+  }
+
+  function isSplittableSbs(it) {
+    if (!it || it.mediaType !== 'ui' || it.after) return false
+    return it.kind === 'sbs_single' || /side[-_ ]?by[-_ ]?side/i.test(it.before?.name || '')
+  }
+
+  function getSplitPair(it) {
+    const ratio = Number(state.splitRatio) || 0.5
+    const key = `${it.id}:${it.versionKey}:${ratio.toFixed(2)}`
+    return state.splitCache.get(key) || null
+  }
+
+  function ensureSplitPair(it) {
+    if (!isSplittableSbs(it)) return
+    const ratio = Math.max(0.2, Math.min(0.8, Number(state.splitRatio) || 0.5))
+    const key = `${it.id}:${it.versionKey}:${ratio.toFixed(2)}`
+    if (state.splitCache.has(key)) return
+    const src = imgSrc(it, 'before')
+    if (!src) return
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      if (destroyed) return
+      const w = img.naturalWidth
+      const h = img.naturalHeight
+      if (!w || !h) return
+      const splitX = Math.max(1, Math.min(w - 1, Math.round(w * ratio)))
+      const cL = document.createElement('canvas')
+      cL.width = splitX
+      cL.height = h
+      const cR = document.createElement('canvas')
+      cR.width = w - splitX
+      cR.height = h
+      try {
+        cL.getContext('2d').drawImage(img, 0, 0, splitX, h, 0, 0, splitX, h)
+        cR.getContext('2d').drawImage(img, splitX, 0, w - splitX, h, 0, 0, w - splitX, h)
+        const before = cL.toDataURL('image/png')
+        const after = cR.toDataURL('image/png')
+        state.splitCache.set(key, { before, after, w: Math.min(splitX, w - splitX), h })
+        if (state.selectedId === it.id && (state.compareMode === 'sbs' || state.compareMode === 'slider' || state.compareMode === 'flip')) {
+          render()
+        }
+      } catch {
+        setNotice('此图片无法切分对比（跨域限制，请使用大屏审图模式）。')
+      }
+    }
+    img.src = src
+  }
+
+  function renderStageHtml(it) {
+    const meta = STATUS_META[it.status] || STATUS_META.pending
+    const hasPair = Boolean(it.after)
+    const splittable = isSplittableSbs(it)
+    const canCompare = hasPair || splittable
+    // Split stitched side-by-side PNGs in ALL compare modes (sbs, slider, flip) so auto stack/side works everywhere!
+    const splitPair = !hasPair && splittable ? getSplitPair(it) : null
+    if (!hasPair && splittable && !splitPair && it.mediaType === 'ui') ensureSplitPair(it)
+    const effectivePair = hasPair || Boolean(splitPair)
+    const isVideo = it.mediaType === 'video'
+    const isAudio = it.kind === 'audio_single'
+
+    let contentHtml = ''
+    let toolbarHtml = ''
+
+    if (isVideo) {
+      contentHtml = renderVideoStage(it)
+    } else if (isAudio) {
+      contentHtml = renderAudioStage(it)
+    } else {
+      const bLabel = splitPair ? '左半 (Before)' : (it.before?.label || 'Before')
+      const aLabel = splitPair ? '右半 (After)' : (it.after?.label || 'After')
+      const bSrc = splitPair ? splitPair.before : imgSrc(it, 'before')
+      const aSrc = splitPair ? splitPair.after : (hasPair ? imgSrc(it, 'after') : '')
+      const cropCls = state.cropMode ? 'is-crop-mode' : ''
+      const noCompareTip = '纯单图无对比图；请使用左右拼接图或成对图'
+
+      toolbarHtml = `<div class="rv-toolbar">
+        <div class="rv-seg">
+          <button type="button" class="${state.compareMode === 'sbs' ? 'is-active' : ''}" data-rv-mode="sbs">并排 [1]</button>
+          <button type="button" class="${state.compareMode === 'slider' ? 'is-active' : ''}" data-rv-mode="slider" ${canCompare ? '' : `disabled title="${noCompareTip}"`}>滑块 [2]</button>
+          <button type="button" class="${state.compareMode === 'flip' ? 'is-active' : ''}" data-rv-mode="flip" ${canCompare ? '' : `disabled title="${noCompareTip}"`}>闪烁 [3]</button>
+        </div>
+        ${
+          effectivePair && state.compareMode === 'sbs'
+            ? `<div class="rv-seg" title="分屏方向：横屏自动上下铺满，竖屏左右并排">
+                <button type="button" class="${state.splitLayout === 'auto' ? 'is-active' : ''}" data-rv-layout="auto">自动</button>
+                <button type="button" class="${state.splitLayout === 'stack' ? 'is-active' : ''}" data-rv-layout="stack">上下</button>
+                <button type="button" class="${state.splitLayout === 'side' ? 'is-active' : ''}" data-rv-layout="side">左右</button>
+              </div>`
+            : ''
+        }
+        ${
+          splittable
+            ? `<label class="rv-auto-next" title="微调左右拼图的中线切分位置">中线 ${Math.round(state.splitRatio * 100)}% <input type="range" min="30" max="70" value="${Math.round(state.splitRatio * 100)}" data-rv-split-ratio style="width:62px" /></label>`
+            : ''
+        }
+        <button type="button" class="rv-btn ${state.cropMode ? 'is-primary' : ''}" data-rv-action="toggle-crop">✂ 框选批注 [C]</button>
+        <button type="button" class="rv-btn" data-rv-zoom="out">−</button>
+        <button type="button" class="rv-btn" data-rv-zoom="fit">${Math.round(state.zoom * 100)}%</button>
+        <button type="button" class="rv-btn" data-rv-zoom="in">+</button>
+        <button type="button" class="rv-btn" data-rv-move="-1" title="上一条">↑</button>
+        <button type="button" class="rv-btn" data-rv-move="1" title="下一条">↓</button>
+        ${
+          it.status === 'auto_pass'
+            ? `<button type="button" class="rv-btn" data-rv-restore="${esc(it.id)}">恢复待审</button>`
+            : `<button type="button" class="rv-btn" data-rv-autopass-item="${esc(it.id)}" title="将此条归入默认通过（免审）">默认免审</button>`
+        }
+      </div>`
+
+      if (!effectivePair || state.compareMode === 'sbs') {
+        const stackCls = effectivePair && isLandscapePair(it, splitPair) ? 'is-stack' : ''
+        contentHtml = `<div class="rv-sbs ${effectivePair ? stackCls : 'is-single'}">
+          <div class="rv-frame">
+            <div class="rv-frame-head"><span>${esc(bLabel)} · ${esc(it.before.name)}</span><span>${state.cropMode ? '拖拽框选局部' : ''}</span></div>
+            <div class="rv-frame-body">
+              <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="${effectivePair ? 'before' : 'single'}">
+                ${bSrc ? `<img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:before" src="${esc(bSrc)}" alt="${esc(bLabel)}" style="transform:scale(${state.zoom})" />` : `<span>加载中…</span>`}
+                ${renderCropOverlays(it, effectivePair ? 'before' : 'single')}
+              </div>
+            </div>
+          </div>
+          ${
+            effectivePair
+              ? `<div class="rv-frame">
+                  <div class="rv-frame-head"><span>${esc(aLabel)} · ${esc(it.after?.name || it.before.name)}</span><span>${state.cropMode ? '拖拽框选局部' : ''}</span></div>
+                  <div class="rv-frame-body">
+                    <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="after">
+                      ${aSrc ? `<img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:after" src="${esc(aSrc)}" alt="${esc(aLabel)}" style="transform:scale(${state.zoom})" />` : `<span>加载中…</span>`}
+                      ${renderCropOverlays(it, 'after')}
+                    </div>
+                  </div>
+                </div>`
+              : ''
+          }
+        </div>`
+      } else if (state.compareMode === 'slider') {
+        if (splittable && !splitPair) ensureSplitPair(it)
+        contentHtml = `<div class="rv-slider ${cropCls}" data-rv-slider data-rv-crop-side="after" style="width:${Math.min(100, Math.round(state.zoom * 100))}%">
+          <span class="rv-slider-tag l">${esc(bLabel)}</span>
+          <span class="rv-slider-tag r">${esc(aLabel)}</span>
+          <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:before" src="${esc(bSrc)}" alt="${esc(bLabel)}" />
+          <div class="rv-slider-after" style="clip-path:inset(0 0 0 ${state.sliderPct}%)">
+            <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:after" src="${esc(aSrc)}" alt="${esc(aLabel)}" />
+          </div>
+          ${renderCropOverlays(it, 'after')}
+          <div class="rv-slider-line" style="left:${state.sliderPct}%"><div class="rv-slider-handle">⇄</div></div>
+        </div>`
+      } else {
+        if (splittable && !splitPair) ensureSplitPair(it)
+        const showAfter = state.flipShow === 'after'
+        const curSrc = showAfter ? aSrc : bSrc
+        const curLabel = showAfter ? aLabel : bLabel
+        const side = showAfter ? 'after' : 'before'
+        contentHtml = `<div class="rv-flip" data-rv-flip title="点击画面或按 3 / 空格 切换前后">
+          <div class="rv-frame-head">
+            <span><span class="rv-flip-badge">${esc(curLabel)}</span> · 点击画面或按 3 / 空格 原位切换</span>
+            <button type="button" class="rv-link-btn" data-rv-action="toggle-pulse">${state.flipTimer ? '停止闪烁' : '自动闪烁'}</button>
+          </div>
+          <div class="rv-flip-stage">
+            <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="${side}">
+              <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:${side}" src="${esc(curSrc)}" alt="${esc(curLabel)}" style="transform:scale(${state.zoom})" />
+              ${renderCropOverlays(it, side)}
+            </div>
+          </div>
+        </div>`
+      }
+    }
+
+    return `
+      <div class="rv-stage-head">
+        <h2>${esc(it.group)} · ${esc(it.title)}</h2>
+        <span class="rv-pill ${meta.cls}">${meta.label}</span>
+        <span class="rv-stage-folder">${esc(it.sourceFolder || '')}</span>
+      </div>
+      ${it.aiReview ? `<div class="rv-ai-bar"><b>AI 预审 · ${esc(it.aiReview.verdict)}</b><span>${esc(it.aiReview.summary)}${it.aiReview.matchedRules?.length ? `（命中：${esc(it.aiReview.matchedRules.join('、'))}）` : ''}</span></div>` : ''}
+      ${it.status === 'stale' ? `<div class="rv-stale-banner">检测到新版本已覆盖，已重置为「新版本待复审」。${it.historyNote ? ` 历史批注：${esc(it.historyNote)}` : ''}</div>` : ''}
+      ${toolbarHtml}
+      <div class="rv-stage-scroll">${contentHtml}</div>
+      ${renderCropsStrip(it)}
+      <div class="rv-decision-bar">
+        <button type="button" class="rv-dec-btn take ${it.status === 'take' ? 'is-active' : ''}" data-rv-act="take">✓ 通过 [T]</button>
+        <button type="button" class="rv-dec-btn skip ${it.status === 'skip' ? 'is-active' : ''}" data-rv-act="skip">× 跳过 [S]</button>
+        <button type="button" class="rv-dec-btn needs_work ${it.status === 'needs_work' ? 'is-active' : ''}" data-rv-act="needs_work">✎ 打回 [R]</button>
+        <input class="rv-note" type="text" data-rv-note placeholder="输入批注（回车或失焦保存）…" value="${esc(it.note || '')}" />
+        <label class="rv-auto-next"><input type="checkbox" data-rv-autonext ${state.autoNext ? 'checked' : ''} /> Auto-next</label>
+      </div>
+    `
+  }
+
+  function stopPulse() {
+    if (state.flipTimer) {
+      clearInterval(state.flipTimer)
+      state.flipTimer = null
+    }
+  }
+
+  function isReducedMotion() {
+    return (
+      document.documentElement.classList.contains('fermo') ||
+      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+    )
+  }
+
+  function togglePulse() {
+    if (state.flipTimer) {
+      stopPulse()
+      render()
+      return
+    }
+    if (isReducedMotion()) {
+      state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
+      setNotice('当前已开启减少动态效果，已改为手动切换。')
+      render()
+      return
+    }
+    state.flipTimer = setInterval(() => {
+      if (destroyed || state.compareMode !== 'flip') return stopPulse()
+      state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
+      render()
+    }, 900)
+    render()
+  }
+
+  function moveSelection(delta) {
+    const pool = filteredItems()
+    const list = pool.length ? pool : itemsList()
+    if (!list.length) return
+    const idx = list.findIndex((x) => x.id === state.selectedId)
+    const nextIdx = idx < 0 ? 0 : Math.max(0, Math.min(list.length - 1, idx + delta))
+    state.selectedId = list[nextIdx].id
+    state.flipShow = 'after'
+    state.cropMode = false
+    state.highlightCropId = ''
+    stopPulse()
+    if (opts.standalone) location.hash = '#' + encodeURIComponent(state.selectedId)
+    render()
+  }
+
+  async function submitDecision(status, note, advance = false) {
+    const cur = itemsList().find((x) => x.id === state.selectedId)
+    if (!cur) return
+    // Compute next item BEFORE status update removes cur from unreviewed list (prevents index jump)
+    const poolBefore = filteredItems()
+    const curIdx = poolBefore.findIndex((x) => x.id === cur.id)
+    const nextCandidateId =
+      advance && state.autoNext && curIdx >= 0
+        ? (poolBefore[curIdx + 1]?.id || poolBefore[curIdx - 1]?.id || '')
+        : ''
+    state.undoStack.push({
+      kind: 'single',
+      entries: [
+        {
+          id: cur.id,
+          status: cur.status === 'stale' || cur.status === 'auto_pass' || cur.status === 'library' ? 'pending' : cur.status,
+          note: cur.note || '',
+          versionKey: cur.versionKey
+        }
+      ]
+    })
+    try {
+      const next = await transport.saveDecision({
+        id: cur.id,
+        status,
+        note: String(note ?? ''),
+        versionKey: cur.versionKey
+      })
+      if (advance && state.autoNext) state.selectedId = nextCandidateId
+      updateData(next, { force: false })
+      const label = status === 'needs_work' ? '已打回' : status === 'take' ? '已通过' : '已保存'
+      setNotice(advance && state.autoNext && nextCandidateId ? `${label}，已切到下一条（⌘Z 可撤销）。` : `${label}（可在筛选中随时查看）。`)
+    } catch {
+      setNotice('保存失败，请重试。')
+    }
+  }
+
+  async function runBatchDecision(ids, status, note = '') {
+    const targets = itemsList().filter((it) => ids.includes(it.id))
+    if (!targets.length) return
+    if (status === 'auto_pass') {
+      for (const it of targets) {
+        await transport.updateAutoPass?.({ op: 'add', matchType: 'item', value: it.id, label: `${it.group} · ${it.title}` })
+      }
+      state.checkedIds.clear()
+      const fresh = await transport.getState()
+      updateData(fresh, { force: true })
+      setNotice(`已将 ${targets.length} 项设为默认通过（免审归档）。`)
+      return
+    }
+    state.undoStack.push({
+      kind: 'batch',
+      entries: targets.map((it) => ({
+        id: it.id,
+        status: it.status === 'stale' || it.status === 'auto_pass' ? 'pending' : it.status,
+        note: it.note || '',
+        versionKey: it.versionKey
+      }))
+    })
+    try {
+      const next = transport.saveBatch
+        ? await transport.saveBatch({ ids: targets.map((t) => t.id), status, note })
+        : await transport.saveDecision({ id: targets[0].id, status, note, versionKey: targets[0].versionKey })
+      state.checkedIds.clear()
+      updateData(next, { force: true })
+      setNotice(`已批量更新 ${targets.length} 项为「${STATUS_META[status]?.label || status}」（⌘Z 可整批撤销）。`)
+    } catch {
+      setNotice('批量更新失败，请重试。')
+    }
+  }
+
+  async function undoLast() {
+    const last = state.undoStack.pop()
+    if (!last) return
+    try {
+      let next
+      if (last.entries && last.entries.length > 1 && transport.saveBatch) {
+        next = await transport.saveBatch({ entries: last.entries })
+      } else if (last.entries && last.entries[0]) {
+        const e = last.entries[0]
+        next = await transport.saveDecision({ id: e.id, status: e.status || 'pending', note: e.note || '', versionKey: e.versionKey })
+        state.selectedId = e.id
+      }
+      if (next) updateData(next, { force: true })
+      setNotice(last.entries?.length > 1 ? `已整批撤销 ${last.entries.length} 项审批。` : '已撤销上次审批。')
+    } catch {
+      setNotice('撤销失败。')
+    }
+  }
+
+  function openBatchRejectModal(ids, label) {
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="批量打回原因">
+      <header><strong>批量打回 · ${esc(label)}（${ids.length} 项）</strong><button type="button" class="rv-btn" data-close>关闭</button></header>
+      <div class="rv-modal-body">
+        <label class="rv-field"><span>统一返修说明（选填）</span><textarea rows="3" data-batch-note placeholder="例如：整体留白与原图不符，请按 1:1 网格对齐"></textarea></label>
+      </div>
+      <footer>
+        <button type="button" class="rv-btn" data-close>取消</button>
+        <button type="button" class="rv-btn is-primary" data-confirm>确认打回 ${ids.length} 项</button>
+      </footer>
+    </div>`
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-confirm]').onclick = async () => {
+      const note = bg.querySelector('[data-batch-note]').value.trim()
+      bg.remove()
+      await runBatchDecision(ids, 'needs_work', note)
+    }
+    document.body.append(bg)
+    bg.querySelector('[data-batch-note]')?.focus()
+  }
+
+  function openCropConfirmModal({ itemId, side, normRect, pxRect, dataUrl, timecode }) {
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="保存局部框选批注">
+      <header><strong>保存局部框选批注${timecode ? ` @ ${esc(timecode)}` : ''}</strong><button type="button" class="rv-btn" data-close>取消</button></header>
+      <div class="rv-modal-body">
+        <div class="rv-crop-preview"><img src="${esc(dataUrl)}" alt="局部裁剪预览" /></div>
+        <div class="rv-crop-meta">区域：(${pxRect.x}, ${pxRect.y}) · ${pxRect.w}×${pxRect.h}px · 侧：${esc(side)}</div>
+        <label class="rv-field"><span>修改意见</span><textarea rows="3" data-crop-note placeholder="说明这里要怎么改…"></textarea></label>
+      </div>
+      <footer>
+        <button type="button" class="rv-btn" data-close>取消</button>
+        <button type="button" class="rv-btn is-primary" data-save-crop>保存裁剪图与批注</button>
+      </footer>
+    </div>`
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-save-crop]').onclick = async (ev) => {
+      const btn = ev.currentTarget
+      btn.disabled = true
+      const note = bg.querySelector('[data-crop-note]').value.trim()
+      try {
+        const res = await transport.saveCrop({ itemId, side, normRect, pxRect, dataUrl, note, timecode })
+        if (res?.state) {
+          state.cropMode = false
+          state.highlightCropId = res.crop?.id || ''
+          updateData(res.state, { force: true })
+          setNotice(`已保存 #${res.crop?.idx || ''} 裁剪图到 UI-反馈包/crops/`)
+        }
+        bg.remove()
+      } catch (err) {
+        btn.disabled = false
+        setNotice(`保存裁剪图失败：${String(err?.message || err)}`)
+      }
+    }
+    document.body.append(bg)
+    bg.querySelector('[data-crop-note]')?.focus()
+  }
+
+  function openVideoFrameCropModal(item, videoEl, side) {
+    const vw = videoEl.videoWidth
+    const vh = videoEl.videoHeight
+    if (!vw || !vh) {
+      setNotice('视频尚未加载完成，请稍候再截帧。')
+      return
+    }
+    const timecode = fmtTimecode(videoEl.currentTime)
+    const fullCanvas = document.createElement('canvas')
+    fullCanvas.width = vw
+    fullCanvas.height = vh
+    const ctx = fullCanvas.getContext('2d')
+    ctx.drawImage(videoEl, 0, 0, vw, vh)
+    let fullUrl = ''
+    try {
+      fullUrl = fullCanvas.toDataURL('image/png')
+    } catch {
+      setNotice('无法抓取视频帧（请在大屏标签页中操作）。')
+      return
+    }
+
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal" role="dialog" aria-label="视频截帧局部框选">
+      <header>
+        <strong>视频截帧框选 · ${esc(timecode)}（${vw}×${vh}）</strong>
+        <button type="button" class="rv-btn" data-close>关闭</button>
+      </header>
+      <div class="rv-modal-body">
+        <p class="rv-hint">在下方静帧上直接拖拽框选需要修改的局部区域，或直接点「整帧批注」。</p>
+        <div class="rv-frame-crop-host">
+          <div class="rv-crop-surface is-crop-mode" data-frame-surface>
+            <img src="${esc(fullUrl)}" alt="视频帧 ${esc(timecode)}" />
+          </div>
+        </div>
+      </div>
+      <footer>
+        <button type="button" class="rv-btn" data-full-frame>整帧批注</button>
+        <button type="button" class="rv-btn" data-close>取消</button>
+      </footer>
+    </div>`
+
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-full-frame]').onclick = () => {
+      bg.remove()
+      openCropConfirmModal({
+        itemId: item.id,
+        side,
+        normRect: { x: 0, y: 0, w: 1, h: 1 },
+        pxRect: { x: 0, y: 0, w: vw, h: vh },
+        dataUrl: fullUrl,
+        timecode
+      })
+    }
+    const surface = bg.querySelector('[data-frame-surface]')
+    bindCropSurface(surface, item, side, (cropPayload) => {
+      bg.remove()
+      openCropConfirmModal({ ...cropPayload, timecode })
+    })
+    document.body.append(bg)
+  }
+
+  function bindCropSurface(surface, cur, side, onCaptured) {
+    let startX = 0
+    let startY = 0
+    let boxEl = null
+    let imgBox = null
+    let imgEl = null
+
+    surface.addEventListener('pointerdown', (e) => {
+      if (!surface.classList.contains('is-crop-mode')) return
+      if (e.button !== 0) return
+      imgEl = surface.querySelector('img')
+      if (!imgEl || !imgEl.naturalWidth) return
+      e.preventDefault()
+      e.stopPropagation()
+      imgBox = getRenderedImageBox(imgEl)
+      const surfRect = surface.getBoundingClientRect()
+      startX = Math.max(imgBox.left, Math.min(imgBox.left + imgBox.width, e.clientX))
+      startY = Math.max(imgBox.top, Math.min(imgBox.top + imgBox.height, e.clientY))
+      boxEl = document.createElement('div')
+      boxEl.className = 'rv-crop-draft'
+      boxEl.style.left = `${startX - surfRect.left}px`
+      boxEl.style.top = `${startY - surfRect.top}px`
+      boxEl.style.width = '0px'
+      boxEl.style.height = '0px'
+      surface.append(boxEl)
+      surface.setPointerCapture?.(e.pointerId)
+    })
+
+    surface.addEventListener('pointermove', (e) => {
+      if (!boxEl || !imgBox) return
+      const surfRect = surface.getBoundingClientRect()
+      const cx = Math.max(imgBox.left, Math.min(imgBox.left + imgBox.width, e.clientX))
+      const cy = Math.max(imgBox.top, Math.min(imgBox.top + imgBox.height, e.clientY))
+      const l = Math.min(startX, cx)
+      const t = Math.min(startY, cy)
+      const w = Math.abs(cx - startX)
+      const h = Math.abs(cy - startY)
+      boxEl.style.left = `${l - surfRect.left}px`
+      boxEl.style.top = `${t - surfRect.top}px`
+      boxEl.style.width = `${w}px`
+      boxEl.style.height = `${h}px`
+    })
+
+    const finish = (e) => {
+      if (!boxEl || !imgBox || !imgEl) return
+      const cx = Math.max(imgBox.left, Math.min(imgBox.left + imgBox.width, e.clientX))
+      const cy = Math.max(imgBox.top, Math.min(imgBox.top + imgBox.height, e.clientY))
+      const l = Math.min(startX, cx)
+      const t = Math.min(startY, cy)
+      const w = Math.abs(cx - startX)
+      const h = Math.abs(cy - startY)
+      boxEl.remove()
+      boxEl = null
+      if (w < 8 || h < 8 || !imgBox.width || !imgBox.height) return
+
+      const normRect = {
+        x: Math.max(0, Math.min(1, (l - imgBox.left) / imgBox.width)),
+        y: Math.max(0, Math.min(1, (t - imgBox.top) / imgBox.height)),
+        w: Math.max(0.005, Math.min(1, w / imgBox.width)),
+        h: Math.max(0.005, Math.min(1, h / imgBox.height))
+      }
+      const pxRect = {
+        x: Math.round(normRect.x * imgBox.nw),
+        y: Math.round(normRect.y * imgBox.nh),
+        w: Math.max(4, Math.round(normRect.w * imgBox.nw)),
+        h: Math.max(4, Math.round(normRect.h * imgBox.nh))
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = pxRect.w
+      canvas.height = pxRect.h
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(imgEl, pxRect.x, pxRect.y, pxRect.w, pxRect.h, 0, 0, pxRect.w, pxRect.h)
+      let dataUrl = ''
+      try {
+        dataUrl = canvas.toDataURL('image/png')
+      } catch {
+        setNotice('无法裁剪该图（跨域限制，请点击「大屏审图」操作）。')
+        return
+      }
+      onCaptured({ itemId: cur.id, side, normRect, pxRect, dataUrl })
+    }
+
+    surface.addEventListener('pointerup', finish)
+    surface.addEventListener('pointercancel', () => {
+      if (boxEl) {
+        boxEl.remove()
+        boxEl = null
+      }
+    })
+  }
+
+  function openSuggestionMailModal() {
+    const email = 'a97652216@gmail.com'
+    const ver = state.data?.version ? `v${state.data.version}` : ''
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="反馈与功能建议">
+      <header><strong>反馈与功能建议（发至邮箱）</strong><button type="button" class="rv-btn" data-close>关闭</button></header>
+      <div class="rv-modal-body">
+        <p class="rv-hint">收件邮箱：<b>${email}</b>（点击发送后打开系统邮件客户端，核对后手动发送，零静默外传）</p>
+        <label class="rv-field"><span>类型</span>
+          <select data-sg-type>
+            <option>功能建议</option>
+            <option>界面优化</option>
+            <option>问题反馈</option>
+          </select>
+        </label>
+        <label class="rv-field"><span>标题</span><input type="text" data-sg-title placeholder="一句话描述建议或问题" /></label>
+        <label class="rv-field"><span>详细说明</span><textarea rows="4" data-sg-body placeholder="写下你的想法，怎么改更顺手…"></textarea></label>
+      </div>
+      <footer>
+        <button type="button" class="rv-btn" data-close>取消</button>
+        <button type="button" class="rv-btn is-primary" data-sg-send>打开邮件发送</button>
+      </footer>
+    </div>`
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-sg-send]').onclick = () => {
+      const tp = bg.querySelector('[data-sg-type]').value
+      const title = bg.querySelector('[data-sg-title]').value.trim() || 'Beta Hub 改进建议'
+      const body = bg.querySelector('[data-sg-body]').value.trim()
+      const subject = `[Beta Hub ${ver} · ${tp}] ${title}`
+      const href = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body || title)}`
+      window.open(href, '_blank', 'noopener')
+      setNotice('已请求打开系统邮件客户端，请在邮件中确认发送。')
+      bg.remove()
+    }
+    document.body.append(bg)
+    bg.querySelector('[data-sg-title]')?.focus()
+  }
+
+  async function openAutoPassModal() {
+    const optRules = state.data?.optIn?.rules || []
+    const autoRules = state.data?.autoPass?.rules || []
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="审核规则管理">
+      <header><strong>审核规则（默认不打扰）</strong><button type="button" class="rv-btn" data-close>关闭</button></header>
+      <div class="rv-modal-body">
+        <p class="rv-hint">默认情况下，扫描到的普通图片/音频/视频静默收在「素材库」，不会弹出待审红点。只有显式标记 <code>NEEDS_BOSS_REVIEW</code>、手动点「加入待批」或命中下方「需人工审核规则」的才会进入待批；已完成任务会自动清空待审标记。</p>
+        <strong style="font-size:12px">① 需人工审核（命中则进入待批）</strong>
+        <div class="rv-rule-add">
+          <select data-opt-type>
+            <option value="keyword">关键词</option>
+            <option value="dir">父目录名</option>
+            <option value="project">产品线</option>
+          </select>
+          <input type="text" data-opt-val placeholder="例如：最终审美 或 首屏定稿" />
+          <button type="button" class="rv-btn is-primary" data-opt-submit>加入规则</button>
+        </div>
+        <div class="rv-rule-list">
+          ${
+            optRules.length
+              ? optRules.map((r) => `<div class="rv-rule-row"><span><b>${esc(r.matchType)}</b> · ${esc(r.label || r.value)}</span><button type="button" class="rv-mini-btn is-reject" data-opt-rm="${esc(r.id)}">删除</button></div>`).join('')
+              : '<div class="rv-hint">当前无自定义送审规则（仅接收显式标记与待决策事项）。</div>'
+          }
+        </div>
+        <strong style="font-size:12px;margin-top:6px">② 自动免审归档规则</strong>
+        <div class="rv-rule-add">
+          <select data-rule-type>
+            <option value="keyword">关键词</option>
+            <option value="dir">父目录名</option>
+            <option value="project">产品线</option>
+          </select>
+          <input type="text" data-rule-val placeholder="例如：regression 或 中间稿" />
+          <button type="button" class="rv-btn" data-rule-submit>添加</button>
+        </div>
+        <div class="rv-rule-list">
+          ${
+            autoRules.length
+              ? autoRules.map((r) => `<div class="rv-rule-row"><span><b>${esc(r.matchType)}</b> · ${esc(r.label || r.value)}</span><button type="button" class="rv-mini-btn is-reject" data-rule-rm="${esc(r.id)}">删除</button></div>`).join('')
+              : '<div class="rv-hint">暂无额外免审规则。</div>'
+          }
+        </div>
+      </div>
+    </div>`
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-opt-submit]')?.addEventListener('click', async () => {
+      const matchType = bg.querySelector('[data-opt-type]').value
+      const value = bg.querySelector('[data-opt-val]').value.trim()
+      if (!value) return
+      const next = await transport.updateOptIn?.({ op: 'add_rule', matchType, value, label: `${matchType}: ${value}` })
+      if (next) updateData(next, { force: true })
+      bg.remove()
+      void openAutoPassModal()
+    })
+    bg.querySelectorAll('[data-opt-rm]').forEach((btn) => {
+      btn.onclick = async () => {
+        const next = await transport.updateOptIn?.({ op: 'remove_rule', id: btn.dataset.optRm })
+        if (next) updateData(next, { force: true })
+        bg.remove()
+        void openAutoPassModal()
+      }
+    })
+    bg.querySelector('[data-rule-submit]').onclick = async () => {
+      const matchType = bg.querySelector('[data-rule-type]').value
+      const value = bg.querySelector('[data-rule-val]').value.trim()
+      if (!value) return
+      const next = await transport.updateAutoPass({ op: 'add', matchType, value, label: `${matchType}: ${value}` })
+      updateData(next, { force: true })
+      bg.remove()
+      void openAutoPassModal()
+    }
+    bg.querySelectorAll('[data-rule-rm]').forEach((btn) => {
+      btn.onclick = async () => {
+        const next = await transport.updateAutoPass({ op: 'remove', id: btn.dataset.ruleRm })
+        updateData(next, { force: true })
+        bg.remove()
+        void openAutoPassModal()
+      }
+    })
+    document.body.append(bg)
+  }
+
+  async function openExportModal() {
+    const candidates = itemsList().filter((it) => it.status === 'needs_work' || (it.crops || []).length > 0)
+    const md = await transport.getExport().catch(() => '')
+    const bg = document.createElement('div')
+    bg.className = 'rv-modal-bg'
+    bg.innerHTML = `<div class="rv-modal" role="dialog" aria-label="汇总发送与导出返修包">
+      <header><strong>汇总发送 / 导出返修包（${candidates.length} 条待改）</strong><button type="button" class="rv-btn" data-close>关闭</button></header>
+      <div class="rv-modal-body">
+        ${
+          candidates.length
+            ? `<div class="rv-fb-items">
+                ${candidates
+                  .map((it) => {
+                    const crops = it.crops || []
+                    return `<label class="rv-fb-item">
+                      <input type="checkbox" data-fb-id="${esc(it.id)}" checked />
+                      <div class="rv-fb-meta">
+                        <b>${esc(it.group)} · ${esc(it.title)}</b>
+                        <small>${esc(it.note || (crops.length ? `${crops.length} 处局部框选批注` : '打回修改'))}</small>
+                        ${
+                          crops.length
+                            ? `<div class="rv-fb-crops">${crops
+                                .map((c) => {
+                                  const u = cropSrc(c)
+                                  return `<span class="rv-fb-crop-tag">${u ? `<img src="${esc(u)}" alt="#${c.idx}" />` : ''}#${c.idx}${c.timecode ? ` @${esc(c.timecode)}` : ''} ${esc(c.note || '')}</span>`
+                                })
+                                .join('')}</div>`
+                            : ''
+                        }
+                      </div>
+                    </label>`
+                  })
+                  .join('')}
+              </div>`
+            : `<p class="rv-hint">当前暂无打回或带框选批注的条目，以下为完整审稿汇总：</p>`
+        }
+        <div class="rv-fb-dispatch">
+          <label><span>发送对象：</span>
+            <select data-fb-recipient>
+              ${RECIPIENTS.map(([v, lbl]) => `<option value="${esc(v)}">${esc(lbl)}</option>`).join('')}
+            </select>
+          </label>
+          <button type="button" class="rv-btn is-primary" data-fb-send>落盘并发送返修包</button>
+          <button type="button" class="rv-btn" data-fb-standards>导出验收标准 (MD/JSON)</button>
+          <button type="button" class="rv-btn" data-copy>一键复制 Markdown</button>
+        </div>
+        <div class="rv-fb-result" data-fb-result role="status"></div>
+        <details class="rv-fb-raw"><summary>预览返修单原文（Markdown）</summary><pre data-fb-pre>${esc(md)}</pre></details>
+      </div>
+    </div>`
+
+    bg.onclick = (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
+    }
+    bg.querySelector('[data-copy]').onclick = async () => {
+      const text = bg.querySelector('[data-fb-pre]').textContent || md
+      try {
+        await navigator.clipboard.writeText(text)
+        bg.querySelector('[data-fb-result]').textContent = '已复制返修单（含全部裁剪图与原文件路径）到剪贴板。'
+      } catch {
+        bg.querySelector('[data-fb-result]').textContent = '复制失败，请展开原文手动复制。'
+      }
+    }
+    bg.querySelector('[data-fb-standards]')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget
+      btn.disabled = true
+      const resEl = bg.querySelector('[data-fb-result]')
+      resEl.textContent = '正在聚类生成验收标准 (MD/JSON)…'
+      try {
+        const res = await transport.exportStandards?.()
+        if (res?.markdown) bg.querySelector('[data-fb-pre]').textContent = res.markdown
+        resEl.textContent = res?.mdPath ? `已落盘验收标准：${res.mdPath}（与同名 .json），共 ${res.sampleCount || 0} 条样本。` : '当前环境暂不支持导出验收标准。'
+        resEl.className = 'rv-fb-result is-ok'
+        setNotice('已导出验收标准 (MD/JSON)。')
+      } catch (err) {
+        resEl.textContent = `导出失败：${String(err?.message || err)}`
+        resEl.className = 'rv-fb-result is-err'
+      } finally {
+        btn.disabled = false
+      }
+    })
+    bg.querySelector('[data-fb-send]').onclick = async (ev) => {
+      const btn = ev.currentTarget
+      btn.disabled = true
+      const itemIds = [...bg.querySelectorAll('input[data-fb-id]:checked')].map((el) => el.dataset.fbId)
+      const recipient = bg.querySelector('[data-fb-recipient]').value
+      const resEl = bg.querySelector('[data-fb-result]')
+      resEl.textContent = '正在生成并落盘返修包…'
+      try {
+        const res = await transport.sendFeedback({ itemIds: itemIds.length ? itemIds : undefined, recipient })
+        if (res?.markdown) bg.querySelector('[data-fb-pre]').textContent = res.markdown
+        resEl.textContent = res?.message || '已完成。'
+        resEl.className = `rv-fb-result ${res?.ok === false ? 'is-err' : 'is-ok'}`
+        setNotice(res?.message || '返修包已落盘。')
+      } catch (err) {
+        resEl.textContent = `处理失败：${String(err?.message || err)}`
+        resEl.className = 'rv-fb-result is-err'
+      } finally {
+        btn.disabled = false
+      }
+    }
+    document.body.append(bg)
+  }
+
+  function bindSlider(el) {
+    const after = el.querySelector('.rv-slider-after')
+    const line = el.querySelector('.rv-slider-line')
+    let dragging = false
+    const setX = (clientX) => {
+      const r = el.getBoundingClientRect()
+      if (!r.width) return
+      state.sliderPct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100))
+      if (after) after.style.clipPath = `inset(0 0 0 ${state.sliderPct}%)`
+      if (line) line.style.left = `${state.sliderPct}%`
+    }
+    el.addEventListener('pointerdown', (e) => {
+      if (state.cropMode) return
+      dragging = true
+      el.setPointerCapture?.(e.pointerId)
+      setX(e.clientX)
+    })
+    el.addEventListener('pointermove', (e) => {
+      if (dragging && !state.cropMode) setX(e.clientX)
+    })
+    el.addEventListener('pointerup', () => {
+      dragging = false
+    })
+    el.addEventListener('pointercancel', () => {
+      dragging = false
+    })
+  }
+
+  function bindEvents(cur) {
+    const search = root.querySelector('[data-rv-search]')
+    if (search) {
+      search.oninput = (e) => {
+        state.search = e.target.value
+        render()
+        const refocused = root.querySelector('[data-rv-search]')
+        if (refocused) {
+          refocused.focus()
+          refocused.setSelectionRange(state.search.length, state.search.length)
+        }
+      }
+    }
+
+    root.querySelector('[data-rv-clear-group]')?.addEventListener('click', () => {
+      state.groupFilter = ''
+      render()
+    })
+
+    root.querySelectorAll('[data-rv-mode-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        state.viewMode = btn.dataset.rvModeTab === 'library' ? 'library' : 'queue'
+        state.filter = state.viewMode === 'library' ? 'all' : 'unreviewed'
+        ensureSelection()
+        render()
+      }
+    })
+
+    const filterSel = root.querySelector('[data-rv-filter-select]')
+    if (filterSel) {
+      filterSel.onchange = (e) => {
+        state.filter = e.target.value
+        render()
+      }
+    }
+
+    root.querySelectorAll('[data-rv-include-optin]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        const next = await transport.updateOptIn?.({ op: 'include_item', itemId: btn.dataset.rvIncludeOptin })
+        if (next) updateData(next, { force: true })
+        setNotice('已加入待批队列。')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-exclude-optin]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        const next = await transport.updateOptIn?.({ op: 'exclude_item', itemId: btn.dataset.rvExcludeOptin })
+        if (next) updateData(next, { force: true })
+        setNotice('已移出待批，保留在素材库。')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        state.filter = btn.dataset.rvFilter
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-toggle-group]').forEach((btn) => {
+      btn.onclick = () => {
+        const g = btn.dataset.rvToggleGroup
+        if (state.collapsedGroups.has(g)) state.collapsedGroups.delete(g)
+        else state.collapsedGroups.add(g)
+        saveCollapsedSet(state.collapsedGroups)
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-grp-batch]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation()
+        const g = btn.dataset.rvGrp
+        const act = btn.dataset.rvGrpBatch
+        const ids = filteredItems()
+          .filter((it) => (it.group || '其他') === g)
+          .map((it) => it.id)
+        if (!ids.length) return
+        if (act === 'needs_work') openBatchRejectModal(ids, g)
+        else void runBatchDecision(ids, act, '')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-check]').forEach((cb) => {
+      cb.onclick = (e) => e.stopPropagation()
+      cb.onchange = (e) => {
+        const id = cb.dataset.rvCheck
+        if (e.target.checked) state.checkedIds.add(id)
+        else state.checkedIds.delete(id)
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-sel-batch]').forEach((btn) => {
+      btn.onclick = () => {
+        const act = btn.dataset.rvSelBatch
+        if (act === 'clear') {
+          state.checkedIds.clear()
+          render()
+          return
+        }
+        const ids = [...state.checkedIds]
+        if (act === 'needs_work') openBatchRejectModal(ids, '已选条目')
+        else void runBatchDecision(ids, act, '')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-select]').forEach((card) => {
+      card.onclick = (e) => {
+        if (e.target.closest('[data-rv-open],[data-rv-check],.rv-check-wrap,[data-rv-restore],[data-rv-autopass-item],[data-rv-include-optin],[data-rv-exclude-optin]')) return
+        state.selectedId = card.dataset.rvSelect
+        state.flipShow = 'after'
+        state.cropMode = false
+        state.highlightCropId = ''
+        stopPulse()
+        if (opts.standalone) location.hash = '#' + encodeURIComponent(state.selectedId)
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-open]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        const id = btn.dataset.rvOpen
+        state.selectedId = id
+        const res = await transport.openFull?.(id)
+        if (res?.mode === 'zoom') {
+          state.stageOpen = true
+          opts.onFallbackZoom?.()
+          setNotice('已切换为全宽放大审图模式。')
+          render()
+        } else if (res?.ok) {
+          setNotice('已在 Orca 顶部标签栏打开大屏审图。')
+          opts.onFullTabOpened?.()
+        }
+      }
+    })
+
+    root.querySelectorAll('[data-rv-restore]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        const next = await transport.updateAutoPass?.({ op: 'restore_item', itemId: btn.dataset.rvRestore })
+        if (next) updateData(next, { force: true })
+        setNotice('已恢复到待审队列。')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-autopass-item]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        const id = btn.dataset.rvAutopassItem
+        const it = itemsList().find((x) => x.id === id)
+        const next = await transport.updateAutoPass?.({
+          op: 'add',
+          matchType: 'item',
+          value: id,
+          label: it ? `${it.group} · ${it.title}` : id
+        })
+        if (next) updateData(next, { force: true })
+        setNotice('已设为默认通过（免审归档），可在「已免审」随时恢复。')
+      }
+    })
+
+    root.querySelectorAll('[data-rv-action]').forEach((btn) => {
+      btn.onclick = async () => {
+        const act = btn.dataset.rvAction
+        if (act === 'refresh') {
+          btn.disabled = true
+          try {
+            const next = await transport.refresh()
+            updateData(next, { force: true })
+            setNotice('已重新扫描成果目录。')
+          } finally {
+            btn.disabled = false
+          }
+        } else if (act === 'undo') {
+          await undoLast()
+        } else if (act === 'export') {
+          await openExportModal()
+        } else if (act === 'autopass-rules') {
+          await openAutoPassModal()
+        } else if (act === 'suggest-mail') {
+          openSuggestionMailModal()
+        } else if (act === 'expand-all') {
+          state.collapsedGroups.clear()
+          saveCollapsedSet(state.collapsedGroups)
+          render()
+        } else if (act === 'collapse-all') {
+          const allGroups = new Set(itemsList().map((i) => i.group || '其他'))
+          state.collapsedGroups = allGroups
+          saveCollapsedSet(state.collapsedGroups)
+          render()
+        } else if (act === 'toggle-crop') {
+          state.cropMode = !state.cropMode
+          setNotice(state.cropMode ? '框选批注已开启：直接在图片上拖拽矩形框即可裁剪。' : '')
+          render()
+        } else if (act === 'open-full') {
+          const res = await transport.openFull?.(state.selectedId || undefined)
+          if (res?.mode === 'zoom') {
+            state.stageOpen = true
+            opts.onFallbackZoom?.()
+            setNotice('宿主不支持 tab create，已平滑降级为全宽放大审图。')
+            render()
+          } else if (res?.ok) {
+            setNotice('已在 Orca 顶部标签栏置顶打开大屏审图。')
+            opts.onFullTabOpened?.()
+          }
+        } else if (act === 'move-window') {
+          const res = await transport.moveWindow?.()
+          setNotice(res?.ok ? '已移到独立窗口。' : '当前 Orca CLI 不支持移出独立窗口，已保留顶部标签页。')
+        } else if (act === 'toggle-pulse') {
+          togglePulse()
+        }
+      }
+    })
+
+    root.querySelectorAll('[data-rv-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        const mode = btn.dataset.rvMode
+        if (btn.disabled) {
+          setNotice('纯单图无对比图；请使用左右拼接图或成对图。')
+          return
+        }
+        state.compareMode = mode
+        stopPulse()
+        if (cur && isSplittableSbs(cur) && (mode === 'slider' || mode === 'flip')) {
+          ensureSplitPair(cur)
+        }
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-layout]').forEach((btn) => {
+      btn.onclick = () => {
+        const next = btn.dataset.rvLayout
+        if (next === 'auto' || next === 'stack' || next === 'side') {
+          state.splitLayout = next
+          render()
+        }
+      }
+    })
+
+    // Detect natural aspect ratio for smart auto landscape-stack / portrait-side layout
+    if (cur) {
+      root.querySelectorAll('img[data-rv-stage]').forEach((img) => {
+        const parts = (img.dataset.rvStage || '').split(':')
+        const side = parts[parts.length - 1] || 'before'
+        if (img.complete && img.naturalWidth > 0) {
+          recordMediaDim(cur, side, img.naturalWidth, img.naturalHeight)
+        } else {
+          img.addEventListener('load', () => recordMediaDim(cur, side, img.naturalWidth, img.naturalHeight), { once: true })
+        }
+      })
+      root.querySelectorAll('video[data-rv-video]').forEach((vid) => {
+        const side = vid.dataset.rvVideo || 'before'
+        if (vid.videoWidth > 0) {
+          recordMediaDim(cur, side, vid.videoWidth, vid.videoHeight)
+        } else {
+          vid.addEventListener('loadedmetadata', () => recordMediaDim(cur, side, vid.videoWidth, vid.videoHeight), { once: true })
+        }
+      })
+    }
+
+    const splitSlider = root.querySelector('[data-rv-split-ratio]')
+    if (splitSlider && cur) {
+      splitSlider.onchange = (e) => {
+        state.splitRatio = Math.max(0.3, Math.min(0.7, Number(e.target.value) / 100))
+        ensureSplitPair(cur)
+        render()
+      }
+    }
+
+    root.querySelectorAll('[data-rv-zoom]').forEach((btn) => {
+      btn.onclick = () => {
+        const z = btn.dataset.rvZoom
+        if (z === 'out') state.zoom = Math.max(0.5, +(state.zoom - 0.15).toFixed(2))
+        else if (z === 'in') state.zoom = Math.min(2.5, +(state.zoom + 0.15).toFixed(2))
+        else state.zoom = 1
+        render()
+      }
+    })
+
+    root.querySelectorAll('[data-rv-move]').forEach((btn) => {
+      btn.onclick = () => moveSelection(Number(btn.dataset.rvMove))
+    })
+
+    root.querySelectorAll('[data-rv-act]').forEach((btn) => {
+      btn.onclick = () => {
+        const noteEl = root.querySelector('[data-rv-note]')
+        // All explicit verdicts (including needs_work!) advance smoothly when Auto-next is enabled
+        void submitDecision(btn.dataset.rvAct, noteEl ? noteEl.value : '', true)
+      }
+    })
+
+    const noteEl = root.querySelector('[data-rv-note]')
+    if (noteEl && cur) {
+      noteEl.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault()
+          void submitDecision('needs_work', noteEl.value, true)
+        }
+      }
+      noteEl.onchange = () => {
+        // Quietly persist note without wiping DOM / stealing focus or flashing!
+        const st = cur.status === 'pending' || cur.status === 'stale' || cur.status === 'library' ? 'needs_work' : cur.status
+        cur.note = noteEl.value
+        void transport.saveDecision({ id: cur.id, status: st, note: noteEl.value, versionKey: cur.versionKey })
+          .then((next) => {
+            if (next) state.data = next
+            setNotice('批注已自动保存。')
+          })
+          .catch(() => setNotice('批注保存失败，请重试。'))
+      }
+    }
+
+    const autoEl = root.querySelector('[data-rv-autonext]')
+    if (autoEl) {
+      autoEl.onchange = () => {
+        state.autoNext = Boolean(autoEl.checked)
+      }
+    }
+
+    const sliderEl = root.querySelector('[data-rv-slider]')
+    if (sliderEl) bindSlider(sliderEl)
+
+    const flipEl = root.querySelector('[data-rv-flip]')
+    if (flipEl) {
+      flipEl.onclick = (e) => {
+        if (state.cropMode || e.target.closest('[data-rv-action="toggle-pulse"],.rv-crop-box')) return
+        state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
+        render()
+      }
+    }
+
+    // Bind pinpoint crop surfaces
+    if (cur && state.cropMode) {
+      root.querySelectorAll('.rv-crop-surface, .rv-slider.is-crop-mode').forEach((surf) => {
+        const side = surf.dataset.rvCropSide || 'single'
+        bindCropSurface(surf, cur, side, (payload) => openCropConfirmModal(payload))
+      })
+    }
+
+    // Crop chip highlight & delete
+    root.querySelectorAll('[data-rv-hi-crop]').forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest('[data-rv-del-crop]')) return
+        const cid = el.dataset.rvHiCrop
+        state.highlightCropId = state.highlightCropId === cid ? '' : cid
+        render()
+      }
+    })
+    root.querySelectorAll('[data-rv-del-crop]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        if (!cur) return
+        const res = await transport.deleteCrop?.({ itemId: cur.id, cropId: btn.dataset.rvDelCrop })
+        if (res?.state) updateData(res.state, { force: true })
+        setNotice('已删除该条局部裁剪批注。')
+      }
+    })
+
+    // Video controls
+    const videos = [...root.querySelectorAll('video[data-rv-video]')]
+    videos.forEach((v) => {
+      v.playbackRate = state.videoRate
+      v.muted = state.videoMuted
+    })
+    root.querySelectorAll('[data-rv-vid]').forEach((btn) => {
+      btn.onclick = () => {
+        const act = btn.dataset.rvVid
+        if (!videos.length) return
+        if (act === 'play-toggle') {
+          const paused = videos[0].paused
+          videos.forEach((v) => {
+            if (paused) void v.play().catch(() => {})
+            else v.pause()
+          })
+        } else if (act === 'mute-toggle') {
+          state.videoMuted = !state.videoMuted
+          videos.forEach((v) => {
+            v.muted = state.videoMuted
+          })
+          render()
+        } else if (act === 'step-back' || act === 'step-fwd') {
+          const delta = act === 'step-fwd' ? 1 / 30 : -1 / 30
+          videos.forEach((v) => {
+            v.pause()
+            v.currentTime = Math.max(0, Math.min(v.duration || 99999, v.currentTime + delta))
+          })
+        } else if (act === 'capture-frame' && cur) {
+          videos.forEach((v) => v.pause())
+          const targetVideo = videos[videos.length - 1]
+          openVideoFrameCropModal(cur, targetVideo, targetVideo.dataset.rvVideo || 'single')
+        }
+      }
+    })
+    root.querySelectorAll('[data-rv-vid-rate]').forEach((btn) => {
+      btn.onclick = () => {
+        state.videoRate = Number(btn.dataset.rvVidRate) || 1
+        videos.forEach((v) => {
+          v.playbackRate = state.videoRate
+        })
+        render()
+      }
+    })
+  }
+
+  function handleKeydown(ev) {
+    if (!root || !root.isConnected || destroyed) return
+    if (ev.defaultPrevented || ev.isComposing || document.querySelector('dialog[open], .rv-modal-bg')) return
+    const target = ev.target
+    const inInput = target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable]'))
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z' && !inInput) {
+      ev.preventDefault()
+      void undoLast()
+      return
+    }
+    if (inInput) return
+    const k = ev.key.toLowerCase()
+    const cur = itemsList().find((x) => x.id === state.selectedId)
+    const noteEl = root.querySelector('[data-rv-note]')
+    if (k === 'c' && cur) {
+      ev.preventDefault()
+      if (cur.mediaType === 'video') {
+        const vids = [...root.querySelectorAll('video[data-rv-video]')]
+        if (vids.length) {
+          vids.forEach((v) => v.pause())
+          const tv = vids[vids.length - 1]
+          openVideoFrameCropModal(cur, tv, tv.dataset.rvVideo || 'single')
+        }
+      } else if (cur.mediaType === 'ui') {
+        state.cropMode = !state.cropMode
+        setNotice(state.cropMode ? '框选批注已开启：拖拽矩形框选。' : '')
+        render()
+      }
+    } else if (k === '1' && cur && cur.mediaType === 'ui') {
+      ev.preventDefault()
+      state.compareMode = 'sbs'
+      stopPulse()
+      render()
+    } else if (k === '2' && cur && (cur.after || isSplittableSbs(cur)) && cur.mediaType === 'ui') {
+      ev.preventDefault()
+      state.compareMode = 'slider'
+      stopPulse()
+      if (isSplittableSbs(cur)) ensureSplitPair(cur)
+      render()
+    } else if ((k === '3' || ev.key === ' ') && cur && (cur.after || isSplittableSbs(cur)) && cur.mediaType === 'ui') {
+      ev.preventDefault()
+      if (state.compareMode !== 'flip') {
+        state.compareMode = 'flip'
+        if (isSplittableSbs(cur)) ensureSplitPair(cur)
+      } else {
+        state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
+      }
+      render()
+    } else if (ev.key === 'ArrowLeft' && cur?.mediaType === 'video') {
+      ev.preventDefault()
+      root.querySelector('[data-rv-vid="step-back"]')?.click()
+    } else if (ev.key === 'ArrowRight' && cur?.mediaType === 'video') {
+      ev.preventDefault()
+      root.querySelector('[data-rv-vid="step-fwd"]')?.click()
+    } else if (k === 't' && cur) {
+      ev.preventDefault()
+      void submitDecision('take', noteEl?.value || '', true)
+    } else if (k === 's' && cur) {
+      ev.preventDefault()
+      void submitDecision('skip', noteEl?.value || '', true)
+    } else if (k === 'r' && cur) {
+      ev.preventDefault()
+      void submitDecision('needs_work', noteEl?.value || '', false)
+    } else if (ev.key === 'ArrowDown' || k === 'j') {
+      ev.preventDefault()
+      moveSelection(1)
+    } else if (ev.key === 'ArrowUp' || k === 'k') {
+      ev.preventDefault()
+      moveSelection(-1)
+    }
+  }
+
+  function mount(container) {
+    if (root === container && container.dataset.rvMounted === '1') return
+    root = container
+    root.dataset.rvMounted = '1'
+    render()
+  }
+
+  function setMediaFilter(mediaType) {
+    const next = ['all', 'ui', 'video', 'other'].includes(mediaType) ? mediaType : 'all'
+    if (state.mediaFilter === next) return
+    state.mediaFilter = next
+    ensureSelection()
+    if (root) render()
+  }
+
+  function setGroupFilter(groupName) {
+    state.groupFilter = String(groupName || '')
+    if (state.groupFilter) state.collapsedGroups.delete(state.groupFilter)
+    ensureSelection()
+    if (root) render()
+  }
+
+  function destroy() {
+    destroyed = true
+    stopPulse()
+    clearTimeout(noticeTimer)
+    document.removeEventListener('keydown', handleKeydown)
+  }
+
+  document.addEventListener('keydown', handleKeydown)
+
+  return {
+    mount,
+    updateData,
+    render,
+    setMediaFilter,
+    setGroupFilter,
+    destroy,
+    getState: () => state
+  }
+}
+
+export async function mountReviewApp(container, transport, opts = {}) {
+  const ctrl = createReviewController(transport, opts)
+  ctrl.mount(container)
+  try {
+    const initial = await transport.getState()
+    ctrl.updateData(initial, { force: true })
+  } catch {
+    container.innerHTML = '<div class="rv-empty">无法读取动态审稿数据，请刷新重试。</div>'
+  }
+  return ctrl
+}

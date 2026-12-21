@@ -69,15 +69,15 @@ test('Review payload preserves exact attachment bytes and has no send success st
 })
 
 import { arrange, identity, move } from '../panel/layout.js'
-test('Layout uses stable identity, keeps a missing lead empty, and refuses ambiguous sources',()=>{
+test('Layout uses stable identity, defaults unset lead to first Bot in Orca order, and keeps offline pinned lead empty',()=>{
   const people=[{id:'a',nome:'Lead'},{id:'b',nome:'Owner'},{id:'c',nome:'Third'}]
   const rows=[{senderId:'a',owner:'c'},{senderId:'b',owner:'c'}]
-  assert.equal(arrange({},people,rows,{}).lead,null)
+  assert.equal(arrange({},people,rows,{}).lead?.id,'a')
   const chosen={lead:identity(people[1])}
   assert.equal(arrange({},people,rows,chosen).lead?.id,'b')
   assert.equal(arrange({},[{id:'z',nome:'Owner'}],rows,chosen).lead,null)
-  assert.equal(arrange({coda:{presente:true,bot:'Lead'}},people,rows,{}).lead?.id,'a')
-  assert.equal(arrange({},people,rows.slice(1),{}).lead?.id,'b')
+  assert.equal(arrange({coda:{presente:true,bot:'Owner'}},people,rows,{}).lead?.id,'a')
+  assert.equal(arrange({},people,rows.slice(1),{}).lead?.id,'a')
   assert.deepEqual(move(['a','b','c'],'a','c'),['b','c','a'])
 })
 

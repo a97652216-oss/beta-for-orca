@@ -1,4 +1,7 @@
-import { orbAction, pluginKey } from './orbInstaller'
+import { fileURLToPath } from 'node:url'
+import { FORMAL_PLUGIN_KEY, orbAction, pluginKey } from './orbInstaller'
+import { migrateLegacyStorage } from './storageMigration'
+import { ReviewService } from './review'
 import {pendingPrompts} from './board'
 // Il worker del plugin. Tiene il quadro aggiornato in tempo reale: giri di lettura che non si
 // sovrappongono, fatti partire dal tempo, dagli eventi di Orca e dai file che cambiano; a ogni giro
@@ -24,7 +27,7 @@ import type { Bersaglio, BotScelte, EsitoScelta, Prova, Quadro, SceltaInviata, S
 const VOCE = EDIZIONE.voce ?? 'status'
 const COMANDO = EDIZIONE.comando ?? 'show'
 /** Le impostazioni del manifest, per chiave. */
-const CHIAVI: readonly string[] = EDIZIONE.chiavi ?? ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'refreshSeconds', 'notifications', 'expectedBots', 'stateFile', 'orcaCli']
+const CHIAVI: readonly string[] = EDIZIONE.chiavi ?? ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'refreshSeconds', 'notifications', 'expectedBots', 'stateFile', 'orcaCli', 'reviewDirs']
 const PRIMO_GIRO_MS = 1500
 /**
  * Ogni quanto parte un giro sulla CLI. In ogni giro ci sono sempre la coda dell'orchestratore, gli stati
@@ -644,6 +647,20 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   async function apri(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda'; motivo?: string }> {
     const nonTrovato = { aperto: false, motivo: '在 Orca 里找不到这个标签页。' }
+    if (b?.botChat !== undefined) {
+      const {bot,chat}=b.botChat ?? {}
+      const owner=(preview ?? quadro)?.bot.find(x=>x.id===bot && !x.server)
+      const known=owner?.chatTargets?.filter(x=>x.id===chat && !x.closed)
+      if(!ID_BOT.test(bot || '') || !ID_BOT.test(chat || '') || known?.length!==1) return nonTrovato
+      try {
+        const exe=eseguibileBuono(dip,(await leggiImpostazioni()).orca,memoria)
+        const listed=JSON.parse(await dip.lancia(exe,['bot','chats','--bot',bot,'--json']))
+        const matches=listed.ok===true && Array.isArray(listed.result?.chats) ? listed.result.chats.filter((x:any)=>x.id===chat && !x.closed) : []
+        if(matches.length!==1) return nonTrovato
+        const opened=JSON.parse(await dip.lancia(exe,['bot','chats','open',chat,'--bot',bot,'--focus','--json']))
+        return opened.ok===true && opened.result?.chatId===chat && opened.result.focused===true ? {aperto:true} : nonTrovato
+      } catch { return nonTrovato }
+    }
     if (b?.itemKey !== undefined) {
       const data = (preview ?? quadro)?.board
       const row = data && [...data.pending, ...data.completed, ...data.review].find(x => x.target && x.key === b.itemKey)
@@ -697,8 +714,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       try {
         if ((await orca.host.call('terminal.focus', { terminalId: terminale })).focused) return { aperto: true, come: 'terminale' }
       } catch {
-        // Il terminale non c'è più o Orca non lo riconosce: si ripiega sulla scheda.
+        // An exact target must not fall back to an unrelated workspace tab.
       }
+      return nonTrovato
     }
     if (percorso) {
       if (!schedeApi.length) {
@@ -762,6 +780,62 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // Use the same package identity as the companion. Never toggle an unrelated sidebar.
   orca.panels.handle('beta.mail', mailBridge())
   orca.panels.handle('beta.orb', input => orbAction(input))
+  orca.panels.handle('beta.migrate', (input: unknown) => {
+    const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+    const mode = raw.mode === 'status' || raw.mode === 'import' ? raw.mode : 'auto'
+    return migrateLegacyStorage({
+      storage: orca.storage,
+      currentPluginKey: pluginKey,
+      mode,
+      overwrite: raw.overwrite === true,
+      disableAuto: raw.disableAuto === true,
+      isolatedTestMode: raw.isolatedTestMode === true || pluginKey !== FORMAL_PLUGIN_KEY,
+      ...(typeof raw.legacyPath === 'string' ? { legacyPath: raw.legacyPath } : {}),
+      env: process.env,
+      now: dip.adesso()
+    })
+  })
+  const reviewService = new ReviewService({
+    storage: orca.storage,
+    getDirs: async () => (await leggiImpostazioni()).reviewDirs,
+    panelDir: fileURLToPath(new URL('../panel', import.meta.url)),
+    onStateChange: (payload) => {
+      if (viva) orca.panels.post('beta.review.changed', payload)
+    },
+    execCli: async (args) => {
+      const exe = eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria)
+      return dip.lancia(exe, args)
+    },
+    now: () => dip.adesso()
+  })
+  orca.panels.handle('beta.review.state', (input: unknown) => {
+    const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+    const completedTitles = Array.isArray(raw.completedTitles) ? raw.completedTitles.filter((x): x is string => typeof x === 'string') : undefined
+    return reviewService.getState({ forceScan: raw.forceScan === true, ...(completedTitles ? { completedTitles } : {}) })
+  })
+  orca.panels.handle('beta.review.refresh', () => reviewService.refresh())
+  orca.panels.handle('beta.review.decision', (input: unknown) => reviewService.saveDecision(input))
+  orca.panels.handle('beta.review.batch', (input: unknown) => reviewService.saveBatchDecision(input))
+  orca.panels.handle('beta.review.crop', (input: unknown) => reviewService.saveAnnotationCrop(input))
+  orca.panels.handle('beta.review.cropDelete', (input: unknown) => reviewService.deleteAnnotationCrop(input))
+  orca.panels.handle('beta.review.autopass', (input: unknown) => reviewService.updateAutoPass(input))
+  orca.panels.handle('beta.review.optin', (input: unknown) => reviewService.updateOptIn(input))
+  orca.panels.handle('beta.review.sendFeedback', (input: unknown) => reviewService.sendFeedbackBundle(input))
+  orca.panels.handle('beta.review.exportStandards', () => reviewService.exportAcceptanceStandards())
+  orca.panels.handle('beta.review.thumb', (input: unknown) => {
+    const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+    const id = typeof raw.id === 'string' ? raw.id : ''
+    const side = raw.side === 'after' ? 'after' : 'before'
+    return reviewService.getThumbnail(id, side)
+  })
+  orca.panels.handle('beta.review.export', () => reviewService.getExportMarkdown())
+  orca.panels.handle('beta.review.openFull', (input: unknown) => {
+    const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+    const id = typeof raw.id === 'string' && raw.id ? raw.id : undefined
+    return reviewService.openReviewTab(id)
+  })
+  orca.panels.handle('beta.review.moveWindow', () => reviewService.moveReviewTabToWindow())
+
   const visibility = sidebar(orca, dip)
   orca.panels.handle('beta.sidebar', visibility.pulse)
   orca.commands.register(COMANDO, async () => {
@@ -784,6 +858,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   ferma = () => {
     viva = false
     void visibility.stop()
+    void reviewService.stop()
     timer?.annulla()
     for (const occhio of occhi.values()) occhio.chiudi()
     occhi.clear()

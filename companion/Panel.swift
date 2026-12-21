@@ -20,6 +20,7 @@ final class Model:ObservableObject {
     var goto:(Int)->Void={_ in}
     var refresh:()->Void={}
     var openBeta:()->Void={}
+    var openBot:(Member)->Void={_ in}
     var accent:Color {offline ? subtle : (!s.issues.isEmpty ? faultColor : (!s.live.isEmpty ? ice : (!s.inbox.isEmpty ? amber : subtle)))}
     var hint:String {
         if offline{return L("Orca 未连接 · 上次数据","Offline · Last snapshot")}

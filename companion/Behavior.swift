@@ -20,7 +20,7 @@ struct Preferences {
     var sync:Bool
     init(_ d:UserDefaults = .standard) {
         style=Style(rawValue:d.string(forKey:"mode") ?? "") ?? .timed
-        seconds=min(60,max(1,d.object(forKey:"seconds") as? Int ?? 3))
+        seconds=min(60,max(1,d.object(forKey:"seconds") as? Int ?? 1))
         hover=d.object(forKey:"hover") as? Bool ?? true
         sync=d.object(forKey:"syncSidebar") as? Bool ?? true
         hidden=d.bool(forKey:"hidden")

@@ -136,10 +136,10 @@ test('the status bar and the notifications carry the plugin\'s name and no one e
 
 test('settings: the defaults assume nothing, and odd values fall back to them', () => {
   const d = impostazioniDa({})
-  assert.deepEqual(d, { codaBot: '', leggiTitoli: true, corsie: [], alias: {}, secondi: 20, avvisi: true, botAttesi: [], fileStato: '', orca: '', animazioni: true })
+  assert.deepEqual(d, { codaBot: '', leggiTitoli: true, corsie: [], alias: {}, secondi: 20, avvisi: true, botAttesi: [], fileStato: '', orca: '', animazioni: true, reviewDirs: ['~/Downloads/交付', '~/.orca/bots/bot-3/inbox'] })
   assert.deepEqual(impostazioniDa(null), d)
   const s = impostazioniDa({ queueBot: '  Atlas ', titleFormat: false, laneOrder: 'Web, API ,Web,, ', animations: 'off', refreshSeconds: 5, notifications: false, expectedBots: 'Quill', stateFile: ' ~/state.json ', orcaCli: '/opt/orca' })
-  assert.deepEqual(s, { codaBot: 'Atlas', leggiTitoli: false, corsie: ['Web', 'API'], alias: {}, secondi: 10, avvisi: false, botAttesi: ['Quill'], fileStato: '~/state.json', orca: '/opt/orca', animazioni: false })
+  assert.deepEqual(s, { codaBot: 'Atlas', leggiTitoli: false, corsie: ['Web', 'API'], alias: {}, secondi: 10, avvisi: false, botAttesi: ['Quill'], fileStato: '~/state.json', orca: '/opt/orca', animazioni: false, reviewDirs: ['~/Downloads/交付', '~/.orca/bots/bot-3/inbox'] })
   assert.equal(impostazioniDa({ refreshSeconds: 9999 }).secondi, 300)
   assert.equal(impostazioniDa({ refreshSeconds: 'soon', queueBot: 7, laneOrder: null }).secondi, 20)
   assert.equal(impostazioniDa({ queueBot: 7 }).codaBot, '')
@@ -1786,7 +1786,7 @@ test('the manifest keeps the previous access and binds the existing show command
   const m = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   assert.equal(m.execution, 'trusted-worker')
   assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
-  assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli'])
+  assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli', 'reviewDirs'])
   assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'events', 'keybindings', 'panels', 'settings', 'statusBarItems'])
   assert.deepEqual(m.contributes.keybindings,[{command:'show',key:'Mod+Alt+Shift+B',when:'global'}])
   assert.ok(m.contributes.commands.some((c:any)=>c.id==='show' && c.when===m.contributes.keybindings[0].when))
@@ -1976,4 +1976,66 @@ test('cold start: raw first preview, full, refresh and offline replies are stric
     check(quadro())
     assert.equal(f.invii.length, 0)
   } finally { deactivate() }
+})
+
+
+test('local bot navigation retains distinct exact sessions and hides unresolved targets', async () => {
+  const V = await import('../panel/viste.js')
+  for (const terminale of ['orca_session_id:bot-a-chat-1', 'orca_session_id:bot-b-chat-2']) {
+    assert.deepEqual(V.chatDi({sessione:{percorso:'/bots/home',terminale}}),{percorso:'/bots/home',terminale})
+  }
+  assert.equal(V.chatDi({sessione:{percorso:'/bots/home',terminale:null}}),null)
+})
+
+
+test('exact local bot target failure cannot succeed by opening its workspace', async () => {
+  for (const focused of [true,false]) {
+    const host=mockHost({results:{'terminal.focus':{focused},'workspace.list':{workspaces:[],truncated:false},'workspace.open':{opened:true},'statusBar.update':{ok:true}},settings:{},storage:{}})
+    const f=finte()
+    const worker=await mountWorker({default:(orca:any)=>avvia(orca,f.dip),deactivate},{host,events:['agent.status.changed','workspace.changed','workspace.created','workspace.removed'],commands:['show']})
+    try {
+      for (const terminale of ['orca_session_id:bot-a','orca_session_id:bot-b']) {
+        const result=await worker.request('regia.apri',{percorso:'/bots/home',terminale})
+        assert.equal(result.aperto,focused)
+        assert.deepEqual(host.callsOf('terminal.focus').at(-1),{terminalId:terminale})
+      }
+      assert.equal(host.callsOf('workspace.open').length,0)
+    } finally {await worker.deactivate()}
+  }
+})
+
+test('registered Bot chats revalidate membership, missing targets and failed focus without workspace fallback',async()=>{
+  const f=finte(), original=f.dip.lancia
+  const atlas=BOTS.atlas.id, echo=BOTS.echo.id
+  const home='b0000000-0000-4000-8000-000000000001', task='b0000000-0000-4000-8000-000000000002', other='b0000000-0000-4000-8000-000000000003'
+  const registry:any={ [atlas]:[{id:home,title:'Home',home:true},{id:task,title:'Task review',home:false}], [echo]:[{id:other,title:'Home',home:true}] }
+  let missing=false,focused=true
+  const opened:string[][]=[]
+  f.dip.lancia=async(exe,args,timeout)=>{
+    if(args[0]==='bot' && args[1]==='chats') {
+      const bot=args[args.indexOf('--bot')+1]
+      if(args[2]==='open') {opened.push(args);return JSON.stringify({ok:true,result:{chatId:args[3],focused}})}
+      if(registry[bot])return JSON.stringify({ok:true,result:{chats:missing?[]:registry[bot]}})
+    }
+    return original(exe,args,timeout)
+  }
+  const {host,worker}=await monta(f)
+  await worker.request('regia.aggiorna')
+  const V=await import('../panel/viste.js')
+  for(const [bot,chat] of [[atlas,home],[atlas,task],[echo,other]]) {
+    assert.equal((await worker.request('regia.apri',{botChat:{bot,chat},percorso:null,terminale:'orca_session_id:'+chat})).aperto,true)
+    assert.deepEqual(opened.at(-1),['bot','chats','open',chat,'--bot',bot,'--focus','--json'])
+  }
+  const target={botChat:{bot:atlas,chat:task},percorso:null,terminale:'orca_session_id:'+task}
+  focused=false
+  assert.equal((await worker.request('regia.apri',target)).aperto,false)
+  missing=true
+  const count=opened.length
+  assert.equal((await worker.request('regia.apri',target)).aperto,false)
+  assert.equal((await worker.request('regia.apri',{...target,botChat:{bot:echo,chat:task}})).aperto,false)
+  assert.equal(opened.length,count)
+  assert.equal(host.callsOf('workspace.open').length,0)
+  assert.equal(host.callsOf('terminal.focus').length,0)
+  const q=await worker.request('regia.quadro')
+  assert.equal(V.mainChatDi(q.bot.find((b:any)=>b.id===atlas)).botChat.chat,home)
 })

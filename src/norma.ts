@@ -4,7 +4,7 @@
 // Regola sui testi: nel quadro entrano solo titoli e prime righe, mai il testo intero di un
 // messaggio o di un prompt.
 import { board } from './board'
-import { matrix, contentPins, uniqueWorktrees } from './matrix'
+import { matrix, projectCatalog, contentPins, uniqueWorktrees } from './matrix'
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
 import type { Agente, Attesa, Bot, Coda, Figlio, Fonti, Messaggio, Progetto, Prova, Quadro, Scheda, VoceCoda } from './protocol'
@@ -474,6 +474,7 @@ export type ParteCli = {
   pinIssues?: string[]
   board?: Quadro['board']
   matrix?: Quadro['matrix']
+  catalog?: Quadro['catalog']
   matrixPartial?: boolean
   bot: Bot[]
   schede: Scheda[]
@@ -585,6 +586,7 @@ export function normaCli(reported: CliGrezza, casa = ''): ParteCli {
       agente: nomeAgente(b.agent),
       specialita: corto(b.specialty, 150, casa),
       sessione: casaBot && sessione ? { stato: sessione.stato, da: sessione.da, percorso: casaBot.percorso, terminale: sessione.terminale } : null,
+      chatTargets: chat.map((c) => ({ id: String(c.id ?? ''), title: corto(c.title, 140, casa), home: c.home === true, closed: c.closed === true })),
       chat: chat.slice(0, 1).map((c) => ({
         ultimaAttivita: ms(c.lastActivityAt),
         ultimoDetto: primaRiga(c.lastSaid, 130, casa).replace(/\*\*/g, ''),
@@ -647,12 +649,13 @@ export function normaCli(reported: CliGrezza, casa = ''): ParteCli {
 
   const { pins, pinIssues } = contentPins(reported, bot)
   const tasks = grezza.matrixUnavailable ? undefined : matrix(grezza, bot, casa, pins)
+  const catalog = grezza.matrixUnavailable ? undefined : projectCatalog(grezza, bot, casa, pins)
   const verified = pins.filter(p => {
     const conflict = tasks?.some(t => !t.target?.server && t.target?.workspace === p.target.workspace && t.owner !== p.owner)
     if (conflict) pinIssues.push(p.label + '：执行归属冲突')
     return !conflict
   })
-  return { board: board(grezza, bot, casa), sourceTimes: grezza.sourceTimes, pins: verified, pinIssues, matrix: tasks, matrixPartial: grezza.matrixPartial, bot, schede, automazioni, messaggi, operai: normaOperai(grezza.operai), ...(grezza.server ? { server: grezza.server } : {}), ...(grezza.parziale ? { parziale: grezza.parziale } : {}) }
+  return { board: board(grezza, bot, casa), sourceTimes: grezza.sourceTimes, pins: verified, pinIssues, matrix: tasks, catalog, matrixPartial: grezza.matrixPartial, bot, schede, automazioni, messaggi, operai: normaOperai(grezza.operai), ...(grezza.server ? { server: grezza.server } : {}), ...(grezza.parziale ? { parziale: grezza.parziale } : {}) }
 }
 
 /**
@@ -1440,6 +1443,7 @@ export function componi(x: Ingressi): Quadro {
     ...(fresh?.board && { board: fresh.board }),
     ...(cli?.matrixPartial !== undefined && { matrixPartial: cli.matrixPartial }),
     ...(fresh?.matrix && { matrix: fresh.matrix }),
+    ...(fresh?.catalog && { catalog: fresh.catalog }),
     ...(completo?.quadro ?? {}),
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),

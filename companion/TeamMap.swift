@@ -34,7 +34,7 @@ struct TeamMap:View {
     @ObservedObject var m:Model
     @Environment(\.accessibilityReduceMotion) var reduced
     @State private var selected=""
-    var leader:Member? {m.s.people.first{$0.id==m.s.lead}}
+    var leader:Member? {m.s.people.first{$0.id==m.s.lead} ?? m.s.people.first}
     var team:[Member] {
         m.s.people.filter{$0.id != leader?.id}
     }
@@ -65,16 +65,21 @@ struct TeamMap:View {
         let grouped=busy>0 && !tasks.contains{$0.state=="working" && !$0.owner.isEmpty}
         let label=grouped ? L("项目运行","Project live") : busy>0 ? L("运行 \(busy)","\(busy) live") : review ? L("待批","Review"):tasks.isEmpty ? L("待命","Idle"):L("等待","Waiting")
         let tint=busy==0 && review ? decisionColor:color(tasks)
-        return HStack(spacing:lead ? 8:4){
-            face(p.avatar,lead ? 30:23)
-            VStack(alignment:.leading,spacing:2) {
-                Text(lead ? p.name:p.short).font(.system(size:lead ? 12:11,weight:.semibold))
-                Text((lead ? L("统筹 · ","Lead · "):"")+label).font(.system(size:10)).foregroundStyle(tint == workingGold ? ice:tint)
-            }.lineLimit(1).minimumScaleFactor(0.78)
-        }.padding(.horizontal,3).frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(card(tint,light:busy>0))
-        .overlay(alignment:.topTrailing){if busy>0 && review {Circle().fill(decisionColor).frame(width:7,height:7).padding(4)}}
-        .help(p.name+" · "+label)
+        return Button {
+            m.openBot(p)
+        } label: {
+            HStack(spacing:lead ? 8:4){
+                face(p.avatar,lead ? 30:23)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(lead ? p.name:p.short).font(.system(size:lead ? 12:11,weight:.semibold))
+                    Text((lead ? L("统筹 · ","Lead · "):"")+label).font(.system(size:10)).foregroundStyle(tint == workingGold ? ice:tint)
+                }.lineLimit(1).minimumScaleFactor(0.78)
+            }.padding(.horizontal,3).frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(card(tint,light:busy>0))
+            .overlay(alignment:.topTrailing){if busy>0 && review {Circle().fill(decisionColor).frame(width:7,height:7).padding(4)}}
+            .contentShape(RoundedRectangle(cornerRadius:10))
+        }.buttonStyle(.plain)
+        .help(p.name+" · "+label+" · "+L("点击跳转到 Orca 聊天","Click to open chat in Orca"))
     }
     func wires(_ width:CGFloat)->some View {
         let peers=team,lead=leader,jobs=groups
@@ -150,13 +155,14 @@ struct TeamMap:View {
                 ForEach(Array(groups.enumerated()),id:\.element.first!.id){ i,list in
                     let e=list[0]
                     let tint=color(list)
+                    let busy=list.filter{$0.state=="working"}.count
                     Button {
                         let next=((list.firstIndex(where:{$0.id==current?.id}) ?? -1)+1)%list.count
                         selected=list[next].id
                     } label:{
                         VStack(spacing:4){
                             Text(shortProject(e.project)).font(.system(size:12,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                            Text((list.count>1 ? "×\(list.count) · ":"")+(e.state=="stale" ? L("待同步","Sync pending"):e.age(m.offline ? m.stamp ?? Date():Date()))).foregroundStyle(tint == workingGold ? ice:tint).monospacedDigit().font(.system(size:11)).lineLimit(1)
+                            Text((busy>0 ? "×\(busy) · ":"")+(e.state=="stale" ? L("待同步","Sync pending"):e.age(m.offline ? m.stamp ?? Date():Date()))).foregroundStyle(tint == workingGold ? ice:tint).monospacedDigit().font(.system(size:11)).lineLimit(1)
                         }.padding(.horizontal,2).frame(width:min(111,(width-24)/CGFloat(groups.count)-5),height:48)
                             .background(card(tint,light:list.contains{$0.state=="working"} || list.contains{$0.id==current?.id}))
                     }.buttonStyle(.plain).help(list.map(\.name).joined(separator:"\n")).position(x:center(i,groups.count,width),y:240)

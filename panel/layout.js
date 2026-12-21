@@ -1,5 +1,5 @@
 import {t as ui, bindLabels} from './locale.js'
-import {portraitControls} from './portrait.js'
+import {portraitControls, loadPortrait} from './portrait.js'
 // This is presentation state only. Neither the queue nor any host task is a write target.
 export const key='beta.layout.v1'
 export const identity=b=>JSON.stringify([b.server?.via||'',b.id])
@@ -7,15 +7,20 @@ export function clean(value) {
   return {effect:['dash','electric'].includes(value?.effect)?value.effect:'flow',lead:typeof value?.lead==='string'?value.lead:'',
     order:Array.isArray(value?.order)?[...new Set(value.order.filter(x=>typeof x==='string'))]:[]}
 }
+/**
+ * Arrange Boss -> Lead -> Owners.
+ * Rule (1.0.6): when no coordinator is manually pinned (`!saved`), default
+ * deterministically to the first Bot in Orca's Bot list (`people[0]`), never
+ * by alphabetical order or dispatch inference.
+ */
 export function arrange(q,people,rows,value) {
   const {lead:saved,order}=clean(value)
-  const inherited=people.filter(p=>q.coda?.presente && !q.coda.diTutti && p.nome===q.coda.bot)
-  const sources=people.filter(p=>rows.some(t=>t.senderId===p.id && t.owner && t.owner!==p.id))
-  const match=saved?people.filter(p=>identity(p)===saved):inherited.length===1?inherited:sources
+  const list=Array.isArray(people)?people:[]
+  const match=saved?list.filter(p=>identity(p)===saved):(list.length?[list[0]]:[])
   const lead=match.length===1?match[0]:null
   const rank=b=>order.indexOf(identity(b))<0?Infinity:order.indexOf(identity(b))
-  const owners=people.filter(b=>b!==lead).sort((a,b)=>rank(a)-rank(b))
-  const mode=saved?(lead?'已固定':'已离线'):lead?(match===inherited?'沿用设置':'派工推定'):'选择统筹'
+  const owners=list.filter(b=>b!==lead).sort((a,b)=>rank(a)-rank(b))
+  const mode=saved?(lead?'已固定':'已离线'):lead?'默认首项':'选择统筹'
   return {lead,owners,mode:ui(mode)}
 }
 export function move(order,from,to) {
@@ -31,10 +36,46 @@ export function installLayout(api,state,render) {
     <p>仅改变显示，不调整派工或队列。可拖到统筹位，或用下方按钮选择和排序。</p>
     <div class="portrait-actions"><button id="portrait-choose">选择 Boss 头像</button><button id="portrait-reset">重置头像</button>
     <input hidden id="portrait-file" type="file" accept="image/png,image/jpeg,image/webp"><small id="portrait-status" role="status">PNG、JPEG、WebP · 居中方形裁切</small></div>
+    <div id="migrate-box" hidden><button id="migrate-legacy" type="button">从旧版导入配置</button><small id="migrate-status" role="status"></small></div>
     <div id="arrange"></div><button id="auto">恢复自动与默认顺序</button>`
   document.body.append(dialog)
   bindLabels(dialog)
   portraitControls(dialog,api,state,render)
+  const migrateBox=dialog.querySelector('#migrate-box')
+  const migrateBtn=dialog.querySelector('#migrate-legacy')
+  const migrateStatus=dialog.querySelector('#migrate-status')
+  async function checkLegacy() {
+    try {
+      const res=await api.plugin?.request('beta.migrate',{mode:'status'})
+      migrateBox.hidden=!res?.available
+    } catch {
+      migrateBox.hidden=true
+    }
+  }
+  void checkLegacy()
+  migrateBtn.onclick=async()=>{
+    migrateBtn.disabled=true
+    migrateStatus.textContent=''
+    try {
+      const res=await api.plugin?.request('beta.migrate',{mode:'import',overwrite:true})
+      if (res?.status==='migrated' && res.copiedKeys?.length) {
+        try {state.layout=clean(await api.storage.get(key))} catch {}
+        state.portrait=await loadPortrait(api.storage)
+        linePreference()
+        render()
+        if (dialog.open) list()
+        migrateStatus.textContent=ui('已从旧版导入配置。')
+      } else if (res?.status==='no_legacy') {
+        migrateStatus.textContent=ui('未发现可迁移的旧版配置。')
+      } else {
+        migrateStatus.textContent=ui('旧版配置导入失败，请稍后重试。')
+      }
+    } catch {
+      migrateStatus.textContent=ui('旧版配置导入失败，请稍后重试。')
+    } finally {
+      migrateBtn.disabled=false
+    }
+  }
   const current=()=>document.querySelector('.org')
   const members=()=>[...document.querySelectorAll('.org .owner'),...document.querySelectorAll('.org [data-reserve]')]
   const getId=n=>n.dataset.person
@@ -155,6 +196,7 @@ export function installLayout(api,state,render) {
     if (ignoreClick) {ev.stopImmediatePropagation();ev.preventDefault();return}
     if (!ev.target.closest('#layout-open,.org .lead:not([data-person])')) return
     ev.stopImmediatePropagation()
+    void checkLegacy()
     list()
     dialog.showModal()
   },true)

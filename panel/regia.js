@@ -3,6 +3,7 @@ import {loadPortrait} from './portrait.js'
 import {installLayout,key as layoutKey,clean} from './layout.js'
 import { wireGraph } from './organization.js'
 import { roster } from './matrix.js'
+import { createReviewController } from './review.js'
 // La colla del pannello: chiede il quadro al worker, lo ridisegna quando cambia e inoltra i clic.
 // Tutto l'HTML viene da viste.js. Il pannello non chiama mai la rete né la CLI: parla solo col worker.
 import * as V from './viste.js'
@@ -10,7 +11,97 @@ import { T } from './testi.js'
 
 const api = globalThis.orca
 const $ = (id) => document.getElementById(id)
-const VISTE = { doing: V.doing, pending: V.pending, completed: V.completed, panoramica: V.panoramica, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, contesto: V.contesto, incroci: V.incroci }
+const VISTE = { doing: V.doing, pending: V.pending, completed: V.completed, panoramica: V.panoramica, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, contesto: V.contesto, incroci: V.incroci, review: V.pending }
+let reviewState = null
+let reviewUnreviewedPrev = null
+let reviewNewPulse = false
+const reviewCtrl = createReviewController({
+  mode: 'ipc',
+  getState: () => api.plugin.request('beta.review.state', { forceScan: false }),
+  refresh: () => api.plugin.request('beta.review.refresh', {}),
+  saveDecision: (payload) => api.plugin.request('beta.review.decision', payload ?? {}),
+  saveBatch: (payload) => api.plugin.request('beta.review.batch', payload ?? {}),
+  saveCrop: (payload) => api.plugin.request('beta.review.crop', payload ?? {}),
+  deleteCrop: (payload) => api.plugin.request('beta.review.cropDelete', payload ?? {}),
+  updateAutoPass: (payload) => api.plugin.request('beta.review.autopass', payload ?? {}),
+  updateOptIn: (payload) => api.plugin.request('beta.review.optin', payload ?? {}),
+  sendFeedback: (payload) => api.plugin.request('beta.review.sendFeedback', payload ?? {}),
+  exportStandards: () => api.plugin.request('beta.review.exportStandards', {}),
+  getThumbnail: (id, side) => api.plugin.request('beta.review.thumb', { id, side }),
+  getExport: () => api.plugin.request('beta.review.export', {}),
+  openFull: (id) => api.plugin.request('beta.review.openFull', id ? { id } : {}),
+  moveWindow: () => api.plugin.request('beta.review.moveWindow', {})
+}, {
+  onFallbackZoom: () => {
+    if (!document.body.classList.contains('zoomed')) $('zoom')?.click()
+  },
+  onFullTabOpened: () => {
+    scelte.fullTabOpen = true
+    scelte.showReviewInSidebar = false
+    if (!document.body.classList.contains('zoomed') && (vista === 'pending' || vista === 'review')) {
+      vista = 'panoramica'
+      disegna()
+    }
+  }
+})
+function applyReviewState(next) {
+  if (!next || typeof next !== 'object') return
+  const prevUnreviewed = reviewUnreviewedPrev
+  const nextUnreviewed = Number(next.stats?.unreviewed ?? 0)
+  reviewState = next
+  reviewUnreviewedPrev = nextUnreviewed
+  if (typeof next.version === 'string' && next.version) {
+    const verEl = $('beta-ver')
+    const txt = `v${next.version}`
+    if (verEl && verEl.textContent !== txt) {
+      verEl.textContent = txt
+      verEl.title = `Beta Hub ${txt}`
+    }
+  }
+  if (next.tabPageId) scelte.fullTabOpen = true
+  if (prevUnreviewed !== null && nextUnreviewed > prevUnreviewed && !fermo) {
+    reviewNewPulse = true
+    setTimeout(() => { reviewNewPulse = false; paintReviewBadge() }, 900)
+  }
+  reviewCtrl.updateData(next)
+  paintReviewBadge()
+  if (quadro && (vista === 'panoramica' || vista === 'pending' || vista === 'completed')) disegna()
+}
+function paintReviewBadge() {
+  const tabBtn = document.querySelector('#schede button[data-vista="pending"]')
+  if (!tabBtn) return
+  const rvCount = Number(reviewState?.stats?.unreviewed ?? 0)
+  const decCount = quadro ? V.tasks(quadro).pending.length : 0
+  const count = rvCount + decCount
+  let badge = tabBtn.querySelector('.rv-tab-badge')
+  if (count > 0) {
+    if (!badge) {
+      badge = document.createElement('span')
+      badge.className = 'rv-tab-badge'
+      tabBtn.append(badge)
+    }
+    if (badge.textContent !== String(count)) badge.textContent = String(count)
+  } else if (badge) {
+    badge.remove()
+  }
+  tabBtn.classList.toggle('rv-has-new', Boolean(reviewNewPulse))
+}
+function completedTitlesFromQuadro() {
+  const done = quadro?.board?.completed || []
+  return done
+    .map((r) => String(r?.title || '').trim())
+    .filter((t) => t.length >= 3)
+    .slice(0, 80)
+}
+async function pollReview(forceScan = false) {
+  try {
+    const completedTitles = completedTitlesFromQuadro()
+    const next = await api.plugin.request(forceScan ? 'beta.review.refresh' : 'beta.review.state', { forceScan, completedTitles })
+    applyReviewState(next)
+  } catch {
+    // Keep UI quiet if review backend is unavailable in mock tests.
+  }
+}
 
 // Fermo: lo chiede il sistema («riduci movimento») oppure l'impostazione «Animations: off» del plugin, che
 // arriva col quadro e mette la classe `fermo` sulla pagina (il CSS ferma tutto anche lì).
@@ -46,7 +137,7 @@ let vista = 'panoramica'
 // Della coda anche `esiti`: le scelte premute in questo pannello (copiate, in invio, non riuscite, cambiate), per
 // V.chiaveScelta; quelle già inviate le sa il worker (`quadro.scelte`). Spariscono quando la domanda cambia
 // o la voce esce dalla coda.
-const scelte = { lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {} }
+const scelte = { lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, pendCat: 'all', fullTabOpen: false, showReviewInSidebar: false }
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 // L'elenco aperto sotto il tabellone: `fisso` l'ha aperto un clic (o un tocco), `sopra` il passaggio del mouse.
 const tab = { fisso: '', sopra: '' }
@@ -113,6 +204,11 @@ function metti(el, html, chiave) {
 const rotte = new Set()
 const sorgente = (f) => { const i = f.querySelector('img, image'); return i ? i.getAttribute('src') || i.getAttribute('href') : '' }
 document.addEventListener('error', (evento) => {
+  const bossWrap = evento.target instanceof Element ? evento.target.closest('[data-boss-avatar]') : null
+  if (bossWrap) {
+    bossWrap.classList.add('is-broken')
+    return
+  }
   const f = evento.target instanceof Element ? evento.target.closest('[data-foto]') : null
   if (!f) return
   rotte.add(sorgente(f))
@@ -178,14 +274,46 @@ function disegna() {
     'schede'
   )
   metti($('scr'), !completo && quadro.preview ? ui('正在补充事项和消息…') : V.piede(ricevuto), 'piede')
-  metti($('tabellone'), vista === 'panoramica' ? V.summary(quadro,data) : vista !== 'ufficio' ? '' : V.tabellone(senzaGuaste(quadro), { vista, stato: scelte.stato, fornitore: scelte.fornitore, aperto: tab.sopra || tab.fisso, prova: scelte.prova }), 'tabellone')
+  metti($('tabellone'), vista === 'panoramica' ? V.summary(quadro,data,reviewState) : vista !== 'ufficio' ? '' : V.tabellone(senzaGuaste(quadro), { vista, stato: scelte.stato, fornitore: scelte.fornitore, aperto: tab.sopra || tab.fisso, prova: scelte.prova }), 'tabellone')
   for (const el of $('tabellone').querySelectorAll('[data-conta]')) {
     const prima = contiPrima.get(el.dataset.conta)
     contiPrima.set(el.dataset.conta, el.textContent)
     // Il numero è cambiato: una piccola animazione (il CSS la spegne con «riduci movimento»).
     if (prima !== undefined && prima !== el.textContent && !fermo) el.classList.add(Number(el.textContent) > Number(prima) ? 'sale' : 'scende')
   }
-  metti($('vista'), VISTE[vista](senzaGuaste(quadro), ora, { ...scelte, data, nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
+  const viewProps = {
+    ...scelte,
+    data,
+    reviewState,
+    reviewByGroup: reviewState?.stats?.byGroupUnreviewed || {},
+    nati: [...mosse.nati.keys()],
+    spenti: [...mosse.spenti.keys()],
+    usciti: mosse.usciti,
+    entrati: [...mosse.entrati.keys()],
+    partiti: mosse.partiti,
+    passati: [...mosse.passati.keys()]
+  }
+  const activeView = vista === 'review' ? 'pending' : vista
+  if (activeView === 'pending') {
+    const existingHost = $('vista').querySelector('#rv-host')
+    const desiredHtml = V.pending(senzaGuaste(quadro), ora, viewProps)
+    const sig = `pending:${scelte.pendCat}:${scelte.fullTabOpen}:${scelte.showReviewInSidebar}:${data.pending.map(p => p.number + p.event).join(',')}:${reviewState?.stats?.unreviewed ?? -1}`
+    if (ultimo.vista !== sig || (!existingHost && desiredHtml.includes('id="rv-host"'))) {
+      ultimo.vista = sig
+      $('vista').innerHTML = desiredHtml
+      vesti($('vista'))
+    }
+    const rvHost = $('vista').querySelector('#rv-host')
+    if (rvHost) {
+      reviewCtrl.setMediaFilter?.(scelte.pendCat === 'ui' || scelte.pendCat === 'video' || scelte.pendCat === 'other' ? scelte.pendCat : 'all')
+      reviewCtrl.mount(rvHost)
+      if (reviewState) reviewCtrl.updateData(reviewState)
+      else void pollReview(false)
+    }
+  } else {
+    metti($('vista'), VISTE[activeView](senzaGuaste(quadro), ora, viewProps), 'vista')
+  }
+  paintReviewBadge()
   if ($('vista').dataset.renderedView !== vista) $('vista').dataset.renderedView = vista
   // La scheda della prova scelta sta sotto ogni vista: dal vivo finché gira, col registro quando è finita.
   const prova = scelte.prova ? (quadro.sandbox?.prove ?? []).find((p) => p.id === scelte.prova) : null
@@ -513,6 +641,38 @@ document.addEventListener('click', async (evento) => {
     displayMode(d.display)
     disegna()
     try {await api.storage.set('beta.display.v1',scelte.display)} catch {avviso(ui('当前显示偏好未能保存。'))}
+  } else if (d.pendCat) {
+    scelte.pendCat = d.pendCat
+    disegna()
+  } else if (d.openReviewGroup) {
+    vista = 'pending'
+    scelte.pendCat = 'all'
+    scelte.showReviewInSidebar = true
+    reviewCtrl.setGroupFilter?.(d.openReviewGroup)
+    disegna()
+    scrollTo(0, 0)
+  } else if ('focusFullReview' in d) {
+    const res = await api.plugin.request('beta.review.openFull', {})
+    if (res?.ok && res.mode === 'tab') avviso('已切回顶部大屏审图标签页。')
+  } else if ('showSidebarReview' in d) {
+    scelte.showReviewInSidebar = true
+    disegna()
+  } else if (d.includeOptin) {
+    try {
+      const next = await api.plugin.request('beta.review.optin', { op: 'include_item', itemId: d.includeOptin })
+      applyReviewState(next)
+      avviso('已加入待批。')
+    } catch {
+      avviso('加入失败，请重试。')
+    }
+  } else if (d.restoreAutopass) {
+    try {
+      const next = await api.plugin.request('beta.review.autopass', { op: 'restore_item', itemId: d.restoreAutopass })
+      applyReviewState(next)
+      avviso('已恢复到待审队列。')
+    } catch {
+      avviso('恢复失败，请重试。')
+    }
   } else if (d.node) {
     scelte.node = d.node
     disegna()
@@ -713,8 +873,11 @@ document.addEventListener('focusout', nascondiFumetto)
 addEventListener('scroll', nascondiFumetto, { passive: true })
 
 api.plugin.on('regia.cambiato', () => void carica())
+api.plugin.on('beta.review.changed', (payload) => applyReviewState(payload))
 // «da 4 min», «tra 15 h»: si aggiornano da soli, senza nuove letture.
 setInterval(disegna, 30_000)
+setInterval(() => void pollReview(true), 20_000)
+void pollReview(false)
 
 // Come nella prova 2: l'orologio in fondo, e il segno di chi lavora che gira (/ - \ |).
 // Con prefers-reduced-motion il segno resta fermo.
@@ -745,6 +908,25 @@ let tic = 0
     for (const el of document.querySelectorAll('.gira')) el.textContent = g
   }, 140)
 }
+
+// Automatically migrate legacy local.regia-beta config once on first empty start (read-only on source).
+// P0 config safety: check MIGRATION_MARKER in plugin storage first so already-migrated installs
+// never even issue a worker migration probe.
+try {
+  const alreadyMigrated = await api.storage?.get('beta.migratedFrom.v1')
+  if (!alreadyMigrated) {
+    const migrated = await api.plugin?.request('beta.migrate', { mode: 'auto' })
+    if (migrated?.status === 'migrated' && migrated.copiedKeys?.length) {
+      if (migrated.copiedKeys.includes('beta.theme.v1')) {
+        try {
+          const theme = await api.storage?.get('beta.theme.v1')
+          if (typeof theme === 'string' && theme) document.documentElement.dataset.theme = theme
+        } catch {}
+      }
+      avviso(ui('已从旧版配置自动迁移布局与偏好。'))
+    }
+  }
+} catch {}
 
 try {scelte.layout=clean(await api.storage?.get(layoutKey))} catch {scelte.layout=clean()}
 function displayMode(mode) {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html translate="no" lang="zh-CN" data-theme="electric">
+<html translate="no" lang="zh-CN" data-theme="orca">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,12 +9,14 @@
     <link rel="stylesheet" href="./theme.css" />
     <link rel="stylesheet" href="./radar.css" />
     <link rel="stylesheet" href="./orb.css" />
+    <link rel="stylesheet" href="./review.css" />
   </head>
   <body>
     <div class="app">
       <header class="testa">
         <div class="barra">
-          <button id="toggle" aria-expanded="true" title="展开或收起 (B)"><b>β</b> Beta Hub</button>
+          <button id="toggle" aria-expanded="true" title="展开或收起 (B)"><b>β</b><span class="beta-title-stack"><span>Beta Hub</span><span id="beta-ver" class="beta-ver"></span></span></button>
+          <button id="orb-pill" type="button" data-state="checking" title="桌面悬浮球状态与安装入口"><i aria-hidden="true"></i><span>悬浮球</span></button>
           <button id="more-open" aria-label="更多" title="更多" aria-haspopup="dialog">•••</button>
           <button id="pin" aria-label="固定" aria-pressed="true" title="固定面板，取消后移出自动收起"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4z M9 15l-6 6"/></svg></button>
           <button id="zoom" aria-label="放大" aria-pressed="false" title="放大或还原 (F)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5 M16 4h5v5 M21 15v5h-5 M8 20H3v-5"/></svg></button>
@@ -46,7 +48,8 @@
       <button id="lang-open" aria-haspopup="dialog">语言</button>
       <button id="theme-open" aria-haspopup="dialog">主题</button>
       <button id="orb-open" type="button">桌面悬浮球</button>
-      <button id="feedback">反馈</button>
+      <button id="feedback">反馈与功能建议（发邮箱）</button>
+      <button id="star-github" type="button" data-link="https://github.com/a97652216-oss/beta-for-orca">GitHub 点个 Star 支持一下</button>
       <details id="shortcut-help">
         <summary>设置与快捷键</summary>
         <strong>快捷启动与按键</strong>
@@ -57,7 +60,7 @@
         <p>仅在 Beta Hub 面板内生效，输入文字、选择选项或打开弹窗时不触发。</p>
         <p>B · 展开或收起面板</p>
         <p>F · 放大或还原</p>
-        <p>1–4 · 总览、在做、待批、已完</p>
+        <p>1–4 · 总览、待批、在做、已完</p>
       </details>
       <p>连线样式</p>
       <div class="effects" role="group" aria-label="连线样式">

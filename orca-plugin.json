@@ -3,8 +3,8 @@
   "publisher": "a97652216-oss",
   "id": "regia-beta",
   "name": "Beta Hub",
-  "version": "1.0.4",
-  "description": "在 Orca 中查看项目分工、运行时长和待批事项，可选 Mac 悬浮球。 Track AI tasks, project owners, elapsed time and decisions in Orca. Optional Mac desktop orb.",
+  "version": "1.1.6",
+  "description": "Beta Hub · Orca 开源团队驾驶舱与全能动态审稿台：3秒看懂产品线总览；默认免审零焦虑、任务完成自动清标；支持大屏动态审稿（横竖智能分屏/拼接图滑块闪烁/局部框选裁剪PNG批注/视频Range206流式A-B对比与截帧批注）；支持通过/打回/跳过人工审核与批量撤销；一键导出返修包与聚类验收标准（MD/JSON），内置AI预审协同栏、意见反馈直发邮箱、Mac悬浮球与7套主题（纯本机零上传）。",
   "author": {
     "name": "阿良Beta"
   },
@@ -61,7 +61,7 @@
       {
         "key": "queueBot",
         "title": "原队列负责人 / Legacy queue owner",
-        "description": "Orca 应用内打开 Beta Hub · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta Hub，或命令面板搜索 Beta Hub。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–4 切页。此设置仅过滤原队列。 In Orca, use the shortcut, Beta Hub status button or palette → Beta Hub. B/F/1–4 apply in the panel outside inputs and dialogs.",
+        "description": "Orca 应用内打开 Beta Hub · Mac ⌘⌥⇧B / Windows Ctrl+Alt+Shift+B。也可点底部状态栏 Beta Hub，或命令面板搜索 Beta Hub。仅面板内非输入、非弹窗时 B 开合，F 放大还原，1–5 切页（5 为动态审图）。此设置仅过滤原队列。 In Orca, use the shortcut, Beta Hub status button or palette → Beta Hub. B/F/1–5 apply in the panel outside inputs and dialogs.",
         "type": "string",
         "default": "",
         "maxLength": 80,
@@ -136,6 +136,14 @@
         "type": "string",
         "default": "",
         "maxLength": 400
+      },
+      {
+        "key": "reviewDirs",
+        "title": "动态审图目录 / Review directories",
+        "description": "用逗号分隔的审图目录，自动增量扫描最新截图与对比图（最大深度 3，仅 .png/.jpg/.jpeg/.webp，单图上限 12MB）。留空则关闭自动扫描。",
+        "type": "string",
+        "default": "~/Downloads/交付,~/.orca/bots/bot-3/inbox",
+        "maxLength": 600
       }
     ],
     "keybindings": [

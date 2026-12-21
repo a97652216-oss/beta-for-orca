@@ -23,3 +23,31 @@
   #orb-guide .orb-buttons {gap:4px}
   #orb-guide button {padding-inline:6px}
 }
+#orb-pill {
+  display:inline-flex; align-items:center; gap:4px; flex:none;
+  padding:3px 7px; min-height:24px; border-radius:999px;
+  border:1px solid var(--riga); background:var(--pan2);
+  color:var(--testo2); font-size:11px; line-height:1; white-space:nowrap;
+}
+#orb-pill[hidden] {display:none}
+#orb-pill i {
+  width:7px; height:7px; border-radius:50%; flex:none;
+  background:var(--tenue);
+}
+#orb-pill[data-state=running] {border-color:color-mix(in srgb,var(--menta) 55%,transparent);color:var(--menta)}
+#orb-pill[data-state=running] i {background:var(--menta);box-shadow:0 0 6px var(--menta)}
+#orb-pill[data-state=missing],#orb-pill[data-state=installed] {
+  border-color:color-mix(in srgb,var(--menta) 65%,transparent);
+  background:color-mix(in srgb,var(--menta) 14%,var(--pan2));
+  color:var(--testo);
+}
+#orb-pill[data-state=missing] i,#orb-pill[data-state=installed] i {background:var(--menta)}
+#orb-pill[data-state=error],#orb-pill[data-state=tools] {
+  border-color:color-mix(in srgb,var(--ambra) 65%,transparent);
+  color:var(--ambra);
+}
+#orb-pill[data-state=error] i,#orb-pill[data-state=tools] i {background:var(--ambra)}
+@container app (max-width:290px) {
+  #orb-pill {padding:3px 6px;font-size:10.5px;gap:0}
+  #orb-pill span {display:none}
+}

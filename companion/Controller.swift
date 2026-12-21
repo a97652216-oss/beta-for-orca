@@ -78,6 +78,7 @@ final class HoverPanel:NSPanel {
         model.goto={ [weak self] i in self?.select(i) }
         model.refresh={ [weak self] in self?.reload(true) }
         model.openBeta={ [weak self] in self?.openPlugin() }
+        model.openBot={ [weak self] member in self?.openBot(member) }
         orb=panel(NSSize(width:62,height:62));orb.title="Beta Orb"
         sheet=panel(NSSize(width:369,height:474));sheet.title="Beta Hub"
         let parent=NSView(frame:orb.contentView!.bounds)

@@ -111,4 +111,69 @@ struct OpenRequest:Codable {
             reconcile(true,force:true)
         }
     }
+
+    // Precise V2 bot navigation: opens the bot's active chat or unique Home chat
+    // via `orca bot chats open <chatId> --bot <botId> --focus`, never falling back to workspace open.
+    func openBot(_ member:Member) {
+        let botId=member.id.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !botId.isEmpty else {
+            model.warning=L("无效的 Bot 标识","Invalid bot id")
+            return
+        }
+        cancel();stopTimers()
+        model.warning=L("正在打开 \(member.short)…","Opening \(member.short)…")
+        OrcaWindow.raiseForClick()
+        let config=NSWorkspace.OpenConfiguration()
+        config.activates=true
+        config.createsNewApplicationInstance=false
+        let activeSessionIds=Set(model.s.jobs.filter{$0.chat && $0.owner==member.name && $0.state=="working"}.map(\.id))
+        NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:"/Applications/Orca.app"),configuration:config){[weak self] app,error in
+            DispatchQueue.main.async {
+                guard let c=self else{return}
+                guard error==nil,app?.bundleIdentifier=="com.stablyai.orca" else {
+                    c.model.warning=L("无法打开 Orca","Cannot launch Orca")
+                    return
+                }
+                DispatchQueue.global(qos:.userInitiated).async {
+                    let result:String? = {
+                        guard let listed=try? call(["bot","chats","--bot",botId]),
+                              let chats=listed.list("chats") else {
+                            return L("无法读取 \(member.short) 的聊天列表","Cannot read chats for \(member.short)")
+                        }
+                        let openChats=chats.filter{($0["closed"] as? Bool) != true && !$0.str("id").isEmpty}
+                        // Priority 1: active working chat session for this bot
+                        let activeMatches=openChats.filter{activeSessionIds.contains($0.str("id"))}
+                        let targetId:String?
+                        if activeMatches.count==1 {
+                            targetId=activeMatches[0].str("id")
+                        } else {
+                            // Priority 2: unique Home chat (matching V2 mainChatDi protocol)
+                            let homes=openChats.filter{($0["home"] as? Bool)==true}
+                            targetId=homes.count==1 ? homes[0].str("id") : nil
+                        }
+                        guard let chatId=targetId else {
+                            return L("未找到 \(member.short) 唯一可打开的主聊天","No unique Home chat for \(member.short)")
+                        }
+                        guard let opened=try? call(["bot","chats","open",chatId,"--bot",botId,"--focus"]),
+                              opened.str("chatId")==chatId,
+                              opened["focused"] as? Bool==true else {
+                            return L("未能切到 \(member.short) 的聊天","Could not focus \(member.short)'s chat")
+                        }
+                        return nil
+                    }()
+                    DispatchQueue.main.async {
+                        if let failure=result {
+                            c.model.warning=failure
+                            if c.visible {c.model.pinned=true}
+                            c.item.button?.toolTip=failure
+                        } else {
+                            c.model.warning=""
+                            c.closePanel()
+                            c.reconcile(true,force:true)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

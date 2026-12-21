@@ -52,8 +52,11 @@ export type Impostazioni = Opzioni & {
   orca: string
   /** False: every animation is stopped, whatever the system says. */
   animazioni: boolean
+  /** Comma-separated review directories for dynamic UI review. Empty disables scanning. */
+  reviewDirs: string[]
 }
 
+const DEFAULT_REVIEW_DIRS_RAW = '~/Downloads/交付,~/.orca/bots/bot-3/inbox'
 const testo = (v: unknown, massimo: number): string => (typeof v === 'string' ? v.trim().slice(0, massimo) : '')
 const elenco = (v: unknown, massimo: number): string[] => [...new Set(testo(v, massimo).split(',').map((n) => n.trim()).filter(Boolean))].slice(0, 40)
 
@@ -61,6 +64,7 @@ const elenco = (v: unknown, massimo: number): string[] => [...new Set(testo(v, m
 export function impostazioniDa(s: Record<string, unknown> | null | undefined): Impostazioni {
   const g = s ?? {}
   const secondi = Number(g.refreshSeconds)
+  const rawReviewDirs = g.reviewDirs === undefined || g.reviewDirs === null ? DEFAULT_REVIEW_DIRS_RAW : g.reviewDirs
   return {
     codaBot: testo(g.queueBot, 80),
     leggiTitoli: g.titleFormat !== false,
@@ -71,7 +75,8 @@ export function impostazioniDa(s: Record<string, unknown> | null | undefined): I
     botAttesi: elenco(g.expectedBots, 200),
     fileStato: testo(g.stateFile, 400),
     orca: testo(g.orcaCli, 400),
-    animazioni: g.animations !== 'off'
+    animazioni: g.animations !== 'off',
+    reviewDirs: elenco(rawReviewDirs, 600)
   }
 }
 

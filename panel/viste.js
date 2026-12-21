@@ -72,7 +72,7 @@ export const plurale = (n, uno, molti) => `${n} ${n === 1 ? uno : molti}`
 export const comeSiLegge = (testo) => `<details class="nota"><summary>${T.howToRead}</summary><p>${testo}</p></details>`
 
 /** Il bersaglio di un clic: la cartella, il terminale e, se la cosa sta su un server abbinato, quel server. */
-const doveVa = (b) => ({ ...(b.workspace ? { workspace:b.workspace } : {}), percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}) })
+const doveVa = (b) => ({ ...(b.botChat ? { botChat:b.botChat } : {}), ...(b.workspace ? { workspace:b.workspace } : {}), percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}) })
 /** Attributi di un elemento che, cliccato, porta Orca su una scheda o un terminale. */
 const apri = (bersaglio) =>
   bersaglio && (bersaglio.percorso || bersaglio.terminale)
@@ -97,7 +97,20 @@ export const info = (...righe) => ` data-info="${e(righe.flat().filter(Boolean).
 /** Un elemento del diagramma che si preme: col mouse, oppure con Tab e Invio. */
 const premibile = (chiaveFuoco, etichetta) => ` role="button" tabindex="0" data-k="${e(chiaveFuoco)}" aria-label="${e(etichetta)}"`
 /** La chat di un bot è la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca. */
-export const chatDi = (b) => (b && b.sessione && b.sessione.percorso ? { percorso: b.sessione.percorso, terminale: null, ...(b.server?.via ? { server: b.server.via } : {}) } : null)
+export function botChat(b, id) {
+  if (!b || b.server || !Array.isArray(b.chatTargets)) return null
+  const matches=b.chatTargets.filter(c=>c.id===id && !c.closed)
+  const c=matches[0]
+  if(matches.length!==1 || !c.title || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(c.id) ||
+    b.chatTargets.filter(x=>!x.closed && x.home===c.home && x.title===c.title).length!==1) return null
+  return {botChat:{bot:b.id,chat:c.id},percorso:null,terminale:'orca_session_id:'+c.id}
+}
+export const chatDi = (b) => (b && b.sessione && b.sessione.percorso && (b.server?.via || b.sessione.terminale) ? { percorso: b.sessione.percorso, terminale: b.server?.via ? null : b.sessione.terminale, ...(b.server?.via ? { server: b.server.via } : {}) } : null)
+export const mainChatDi = b => {
+  if(b?.server || !Array.isArray(b?.chatTargets)) return chatDi(b)
+  const homes=b.chatTargets.filter(c=>c.home && !c.closed)
+  return homes.length===1 ? botChat(b,homes[0].id) : null
+}
 
 // ---------- intestazione: un avviso solo quando una fonte è ferma ----------
 /**
@@ -1705,7 +1718,7 @@ export function incroci(q) {
 CTX.usa({ azApri, chatDi, chiaveIcona, comeSiLegge, dici, durata, e, fa, fornitoreDi, gettoni, gruppiTabellone, info, oraDi, plurale, ritratto, suaDi })
 
 // Task lists are projections of the same worker frame as the original diagram.
-export const navigation = [['panoramica','总览'],['doing','在做'],['pending','待批'],['completed','已完']]
+export const navigation = [['panoramica','总览'],['pending','待批'],['doing','在做'],['completed','已完']]
 export function tasks(q) {
   const rows = [...(q.matrix || []), ...(q.board?.sessions || [])]
   const run = rows.filter(t => t.state === 'working')
@@ -1722,11 +1735,12 @@ export function tasks(q) {
   return { rows, run, rest, pending, completed, partial, incomplete: partial || q.board.historyPartial }
 }
 const countLabel = (n, missing) => missing ? (n ? n + '+' : '—') : n
-export function summary(q, data) {
+export function summary(q, data, reviewState = null) {
   const {run, pending, rest, partial} = data
   const missing = !q.matrix || q.matrixPartial || !q.board
+  const unreviewed = Number(reviewState?.stats?.unreviewed ?? 0)
   const metric = (view,label,n,unknown,cls) => `<button type="button" class="tab-n ${cls}" data-vista="${view}"><b>${countLabel(n,unknown)}</b>${label}</button>`
-  return `<div class="meters">${metric('doing',ui('运行'),run.length,missing,'c-lavoro')}${metric('pending',ui('需确认'),pending.length,partial,'c-aspetta')}${metric('doing',ui('等待/异常'),rest.length,missing,'c-fermo')}</div>`
+  return `<div class="meters">${metric('doing',ui('运行'),run.length,missing,'c-lavoro')}${metric('pending',ui('待批'),pending.length + unreviewed,partial && !unreviewed,'c-aspetta')}${metric('doing',ui('等待/异常'),rest.length,missing,'c-fermo')}</div>`
 }
 function entry(target, label) {
   if (!target) return '<span class="hint">' + ui('请在 Orca 中查找原记录') + '</span>'
@@ -1788,8 +1802,9 @@ export function doing(q, now, view={}) {
     const ageOf=start=>start>0 && start<=now ? durata((now-start)/1000).replace('分钟','分').replace('小时','时').replace(/(\d)\s+(分|时|秒)/,'$1$2') : ui('时长未知')
     const age=live||current ? ageOf(started):''
     const photo=view.display==='text'?'':ritratto({nome:b.nome,bot:true,foto:b.foto,sua:suaDi(b),emoji:b.emoji,sbx:sandbox.perBot.get(b.id)})
-    const chat=chatDi(b)
-    const entryPoint=chat?`<button class="route"${azApri(chat)}>${ui('打开聊天')}</button>`:''
+    const chat=mainChatDi(b)
+    const chatLabel=english()?`Open ${b.nome} main chat`:`打开${b.nome}主对话`
+    const entryPoint=chat?`<button type="button" class="route" aria-label="${e(chatLabel)}"${azApri(chat)}>${e(chatLabel)}</button>`:`<span class="hint">${english()?'Main chat unavailable':'主对话暂不可用'}</span>`
     const field=(cn,en,value)=>value?`<div class="work-field"><span>${english()?en:cn}</span><div>${value}</div></div>`:''
     const agent=b.agente||own?.executor||child?.executor
     const session=own||list.find(t=>sessions.has(t.key))
@@ -1800,6 +1815,12 @@ export function doing(q, now, view={}) {
     const pending=(view.data||tasks(q)).pending.filter(r=>r.bot===b.id)
     const todo=[pending.length?pending.length+(english()?' to review':' 待确认'):'',b.item.length?b.item.length+(english()?' in progress':' 进行中'):''].filter(Boolean).join(' · ')
     const tasksHere=[...list].filter(t=>!sessions.has(t.key)).sort((a,b)=>Number(b.state==='working')-Number(a.state==='working'))
+    const sessionTarget=t=>{
+      if(!Array.isArray(b.chatTargets)) return t?.target
+      const id=t?.target?.terminale?.startsWith('orca_session_id:')?t.target.terminale.slice(16):''
+      return botChat(b,id)
+    }
+    const openLabel=name=>english()?`Open ${b.nome} chat · ${name}`:`打开${b.nome}会话 · ${name}`
     const thread=(project,name,phase,start,target,reason='',tag=english()?'Worker':'工作线程')=>{
       const content=`<strong>${e(project)}</strong>${useful(name)&&name!==project?' · '+e(name):''}`
       return `<div class="thread">${target?`<button type="button" class="thread-link" data-apri="${e(JSON.stringify(target))}" title="${ui('打开原会话')}">${content} ↗</button>`:content}<p>${e(phase)} <span class="age">· ${ageOf(start)}</span></p>${classic?`<span class="etichetta">${tag}</span>`:''}${reason?'<p>'+e(taskReason(reason))+'</p>':''}</div>`
@@ -1807,9 +1828,9 @@ export function doing(q, now, view={}) {
     const threadRows=tasksHere.map(t=>thread(t.project||(english()?'Unknown project':'项目未知'),t.action,ui(states[t.state])||t.state,t.started,t.target,t.reason)).join('')+
       sub.map(f=>thread(english()?'Child task':'子任务',f.nome,ui('子任务运行中'),f.da,f.apri,'',english()?'Child':'子任务')).join('')
     const branchRows=grouped.map(t=>thread(t.project,t.action,ui(states[t.state]),t.started,t.target,english()?'Assignment pending':'派工待同步',english()?'Group':'项目分组')).join('')
-    const sessionsMore=list.filter(t=>sessions.has(t.key)&&(t!==session||current!==session)).map(t=>thread(ui('机器人对话'),t.action,ui(states[t.state]),t.started,t.target,'',english()?'Chat':'会话')).join('')
+    const sessionsMore=list.filter(t=>sessions.has(t.key)&&t!==session).map(t=>`<div class="thread"><strong>${e(b.nome)} · ${e(t.action)}</strong>${sessionTarget(t)?entry(sessionTarget(t),e(openLabel(t.action))):`<span class="hint">${english()?'Chat unavailable':'会话暂不可用'}</span>`}<p>${e(ui(states[t.state]))}</p></div>`).join('')
     const about=b.specialita?classic?`<p class="bot-cosa">${e(b.specialita)}</p>`:`<details data-owner-detail="${e(b.id)}"><summary>${english()?'Role':'角色介绍'}</summary><p>${e(b.specialita)}</p></details>`:''
-    const actions=`<div class="person-links">${session?.target?entry(session.target,ui('打开原会话')):''}${entryPoint}${tastiSandbox(sandbox.perBot.get(b.id),'bot:'+b.id)}</div>`
+    const actions=`<div class="person-links">${session?`<span>${e(b.nome)} · ${e(session.action)}</span>${sessionTarget(session)?entry(sessionTarget(session),e(openLabel(session.action))):`<span class="hint">${english()?'Chat unavailable':'会话暂不可用'}</span>`}`:''}${entryPoint}${tastiSandbox(sandbox.perBot.get(b.id),'bot:'+b.id)}</div>`
     const summary=`<strong>${e(b.nome)}</strong><p class="${live?'active-label':''}">${e(label)}${!classic&&age?` <span class="age">· ${age}</span>`:''}</p>`
     const intro=classic?`<header class="bot-testa">${photo}<div class="bot-chi"><div class="bot-riga">${summary}</div>${about}${actions}</div></header>`:`<header>${photo}<div>${summary}</div></header>${actions}`
     const running=tasksHere.filter(t=>t.state==='working').length+sub.length
@@ -1835,17 +1856,62 @@ export function doing(q, now, view={}) {
     ${section(ui('线程已收尾 · 事项待验收'),q.board?.review.map(itemCard).join(''))}
     ${partial?'<p class="hint">' + ui('部分事项未读取，收尾记录可能不全。') + '</p>':''}`
 }
-export function pending(q, now, {data}) {
-  const {pending,partial} = data
-  return `<h2>${ui('需本人确认')} · ${countLabel(pending.length,partial)}</h2>
+export function pending(q, now, view = {}) {
+  const {pending,partial} = view.data || tasks(q)
+  const rv = view.reviewState || null
+  const byMedia = rv?.stats?.byMedia || { ui: 0, video: 0, other: 0 }
+  const totalReview = Number(rv?.stats?.unreviewed ?? 0)
+  const totalAll = pending.length + totalReview
+  const cat = view.pendCat || 'all'
+  const cats = [
+    ['all', ui('全部'), totalAll],
+    ['ui', ui('UI'), byMedia.ui || 0],
+    ['video', ui('视频'), byMedia.video || 0],
+    ['decision', ui('决策'), pending.length]
+  ]
+  const catBar = `<div class="pend-cats" role="tablist" aria-label="${ui('待批分类')}">${cats.map(([id, lbl, n]) =>
+    `<button type="button" class="pend-cat${cat === id ? ' is-active' : ''}${n === 0 ? ' is-empty' : ''}" data-pend-cat="${id}">${e(lbl)} <b>${n}</b></button>`
+  ).join('')}</div>`
+
+  const showDecisions = cat === 'all' || cat === 'decision'
+  const showReview = cat !== 'decision'
+  const decisionBlock = showDecisions ? `<section class="pend-decisions">
+    ${cat === 'decision' || pending.length ? `<h2>${ui('需本人决策')} · ${countLabel(pending.length,partial)}</h2>` : ''}
     ${partial ? '<p class="hint">' + ui('事项读取不全，请核对 Orca 的 Needs you。') + '</p>' : ''}
-    ${pending.length ? '<p class="hint">' + ui('点击会恢复原对话标签。请按事项号答复，当前无法直达单条事项。') + '</p>' : partial ? '' : '<p class="hint">' + ui('暂无明确待批问题') + '</p>'}
-    <div class="records">${pending.map(itemCard).join('')}</div>
-    ${q.board?.unclear ? '<p class="hint">' + ui('未列出缺少明确问题的记录，请在 Needs you 核对。') + '</p>' : ''}`
+    ${pending.length ? '<div class="records">' + pending.map(itemCard).join('') + '</div>' : (cat === 'decision' && !partial ? '<p class="hint">' + ui('暂无明确待决策事项') + '</p>' : '')}
+    ${q.board?.unclear ? '<p class="hint">' + ui('未列出缺少明确问题的记录，请在 Needs you 核对。') + '</p>' : ''}
+  </section>` : ''
+
+  const fullBanner = showReview && view.fullTabOpen && !view.showReviewInSidebar
+    ? `<div class="pend-banner">
+        <span>大屏审图已在顶部标签页打开（侧栏已自动折叠防重复）</span>
+        <span class="pend-banner-acts">
+          <button type="button" class="pl-btn is-accent" data-focus-full-review>切回大屏</button>
+          <button type="button" class="pl-btn" data-show-sidebar-review>在侧栏显示</button>
+        </span>
+      </div>`
+    : ''
+
+  const reviewHost = showReview && (!view.fullTabOpen || view.showReviewInSidebar) ? '<div id="rv-host"></div>' : ''
+  return `${catBar}${decisionBlock}${fullBanner}${reviewHost}`
 }
-export function completed(q, now, {data}) {
-  const {completed,incomplete} = data
+export function completed(q, now, view = {}) {
+  const {completed,incomplete} = view.data || tasks(q)
+  const archivedItems = (view.reviewState?.items || []).filter(it => it.status === 'auto_pass' || it.status === 'auto_archived')
+  const autoPassBox = `<details class="autopass-box">
+    <summary><span>${ui('静默归档与免审记录')}</span><small>${archivedItems.length} 项 ▸</small></summary>
+    <div class="autopass-list">
+      ${archivedItems.length ? archivedItems.map(it => `<div class="autopass-row">
+        <div class="autopass-row-meta">
+          <b>${e(it.group)} · ${e(it.title)}</b>
+          <small>${e(it.archiveReason || it.autoPassRule || (it.status === 'auto_archived' ? '已完成自动清空审核标记' : '默认通过'))} · ${e(it.sourceFolder || it.dir)}</small>
+        </div>
+        <button type="button" class="pl-btn" data-include-optin="${e(it.id)}">加入待批</button>
+      </div>`).join('') : '<p class="hint">暂无自动归档或免审记录。</p>'}
+    </div>
+  </details>`
   return `<h2>${ui('已完成事项')} · ${completed.length || (incomplete ? '—' : 0)}</h2>
     <p class="hint">${incomplete ? ui('仅列已读取记录，每位负责人最多取最近变更的 30 项。完整历史请查 Orca。') : ui('按事项完成时间排序')}</p>
-    <div class="records">${completed.map(itemCard).join('')}</div>`
+    <div class="records">${completed.map(itemCard).join('')}</div>
+    ${autoPassBox}`
 }

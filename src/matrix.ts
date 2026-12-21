@@ -137,3 +137,68 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
   }
   return [...tasks.values()].filter(t => live.has(t.state)).sort((a,b) => Number(b.state === 'working') - Number(a.state === 'working') || b.updated - a.updated)
 }
+
+/**
+ * Full project catalog from Orca worktrees (including idle repositories without
+ * an actively running agent) so the organization view reflects real Orca projects
+ * and distinguishes "no linked projects" from "read failed".
+ */
+export function projectCatalog(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectPin[] = []): MatrixTask[] {
+  const entries = new Map<string, MatrixTask>()
+  const stateRank = (s: string) => s === 'working' ? 3 : ['error', 'failed', 'blocked'].includes(s) ? 2 : ['permission', 'waiting'].includes(s) ? 1 : 0
+  for (const w of raw.schede ?? []) {
+    if (w.isArchived || w.repo === 'Bots' || (w._server && !raw.server?.some(s => s.via === w._server && s.letto && s.ok))) continue
+    const server = w._server || ''
+    const repo = safeTitle(w.repo)
+    const repoId = text(w.repoId)
+    const projectId = repoId || text(w.worktreeId)
+    if (!repo || !projectId) continue
+    const projectKey = JSON.stringify([server, w.hostId || 'local', repoId ? 'repo' : 'workspace', projectId])
+    const members = bots.filter(b => !b.inPausa && !b.server?.vecchio && (b.server ? b.server.via : '') === server)
+    const pin = !server && pins.find(p => p.repoId === w.repoId && p.target.workspace === w.worktreeId)
+    const workspaceOwners = members.filter(b => w.worktreeId && raw.perBot[b.id]?.lavori?.workspaces?.some((s: Raw) => s.id === w.worktreeId))
+    const byBotField = w.botId
+      ? members.find(b => b.id === w.botId)
+      : w.bot
+      ? members.find(b => b.id === w.bot || b.nome === w.bot)
+      : undefined
+    const member = pin ? members.find(b => b.id === pin.owner) : (byBotField ?? (workspaceOwners.length ? one(workspaceOwners) : undefined))
+    const groupHint = !member && !w.botId && !w.bot && !workspaceOwners.length ? groupFor(raw, w, members) : ''
+    const agents: Raw[] = w.agents ?? []
+    let bestState = 'idle'
+    let started: number | null = null
+    let updated = stamp(w.lastActivityAt)
+    for (const g of agents) {
+      const st = text(g.state)
+      const u = stamp(g.updatedAt) || stamp(g.stateStartedAt)
+      if (u > updated) updated = u
+      if (live.has(st) && stateRank(st) > stateRank(bestState)) {
+        bestState = st
+        started = stamp(g.stateStartedAt) || null
+      }
+    }
+    const workspace = text(w.worktreeId) || text(w.path)
+    const dedupKey = projectKey + '\n' + (member?.id ?? groupHint ?? '')
+    const next: MatrixTask = {
+      ...(groupHint ? { groupHint } : {}),
+      started,
+      executor: '',
+      senderId: '',
+      projectKey,
+      key: JSON.stringify(['catalog', server, home ? workspace.split(home).join('~') : workspace, member?.id ?? '']),
+      project: repo,
+      owner: member?.id ?? '',
+      sender: '',
+      state: bestState,
+      updated,
+      action: safeTitle(w.displayName) || repo,
+      reason: '',
+      target: w.worktreeId && w.path ? { workspace: w.worktreeId, percorso: w.path, terminale: null, ...(server ? { server } : {}) } : null
+    }
+    const prev = entries.get(dedupKey)
+    if (!prev || stateRank(next.state) > stateRank(prev.state) || (stateRank(next.state) === stateRank(prev.state) && next.updated > prev.updated)) {
+      entries.set(dedupKey, next)
+    }
+  }
+  return [...entries.values()].sort((a, b) => stateRank(b.state) - stateRank(a.state) || b.updated - a.updated || a.project.localeCompare(b.project))
+}

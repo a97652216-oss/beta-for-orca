@@ -1,8 +1,30 @@
 # Beta Hub
 
-**谁在做什么，一眼看清。** 在 Orca 里查看项目分工、每条任务的耗时，以及哪些问题等你决定。
+**谁在做什么，一眼看清；需要拍板时，再打扰你。** 专为 Orca Desktop 打造的开源团队驾驶舱与全能动态审稿台。
 
-[安装与权限](INSTALL.md) · [Orca 社区目录](https://orca.dev/plugins/a97652216-oss/beta-for-orca) · [English](#english) · [MIT](LICENSE)
+[安装与权限](INSTALL.md) · [Orca 社区目录](https://orca.dev/plugins/a97652216-oss/beta-for-orca) · [⭐ GitHub 点个 Star 支持一下](https://github.com/a97652216-oss/beta-for-orca) · [English](#english) · [MIT](LICENSE)
+
+## 为什么用 Beta Hub？（核心亮点 v1.1.6）
+
+1. **大屏动态审稿台（全类型成果一站式审核）**：
+   - **UI 截图、成对对比图、左右拼接图（`side-by-side*.png`）、视频（`.mp4/.mov/.webm`）与音频**统一进入大屏审稿台；
+   - **智能横竖分屏**：横屏素材自动「上下分屏」铺满宽度，竖屏素材自动「左右并排」，工具栏支持 `自动 / 上下 / 左右` 一键切换；
+   - **拼接图真对比**：`side-by-side` 单图在并排/滑块/闪烁三种模式下自动按中线（支持 `30%–70%` 微调）对半切分，滑块拖动与原位闪烁直接可用；
+   - **视频流式播放与截帧**：基于 `HTTP Range 206` 流式拖动不爆内存，支持 A/B 双视频同步播放/暂停、倍速、`±1/30s` 微步与截取当前精确时间码静帧。
+2. **所有内容都可批注 + 人工「通过 / 打回」审核闭环**：
+   - **局部框选裁剪批注 `[C]`**：在任意截图或视频静帧上直接拖拽框选问题区域，自动换算原图像素坐标并裁剪 PNG 存盘，生成编号叠框与缩略图条；
+   - **人工审批不闪烁**：点击 **`通过 [T]` / `跳过 [S]` / `打回 [R]`** 或在批注框直接回车，立即保存并移出「待审」，勾选 `Auto-next` 丝滑切到下一条；支持整组/多选批量审批与 **`⌘Z` 整批撤销**；
+   - **一键汇总返修包**：勾选待改条目即可生成带裁剪图路径、时间码、坐标与意见的 `FEEDBACK.md`，一键复制或直接派发给团队 Agent/开发者。
+3. **默认免审零焦虑 + 任务完成自动清标**：
+   - 普通图片、视频与全部音频默认静默收进「素材库」，**绝不自动弹出上百条待审红点**；
+   - 仅显式标记 `NEEDS_BOSS_REVIEW`、命中自定义「审核规则」、手动「加入待批」或真实 `Needs you` 问题才会进入「待批」；对应任务完成后自动清空残留待审标记并归档。
+4. **3 秒看懂产品线总览 + AI 预审协同 + 验收标准导出**：
+   - 彻底清除 `来源未知 / 派工待同步` 机器黑话，按核心产品线（知核 / 造物 / 探求 / 映照 / Beta Hub）大白话卡片展示，空闲与历史默认折叠；
+   - 自动读取同目录 `ai-prereview.json / READY_FOR_ORCA.json` 显示「AI 预审结论 + 命中标准」（无预审时不占位）；
+   - 返修包弹窗支持一键聚合并导出 **验收标准（`MD / JSON`）**，按视觉模板/音频配音/尺寸排版/交互反馈/数据同步自动归类，直接喂给 QA 与开发 Agent。
+5. **Mac 桌面悬浮球 + 7 套高对比主题 + 纯本机隐私安全**：
+   - 默认提供 Orca 原生黑曜等 7 套主题（WCAG AA+ 对比度），左上角动态显示当前版本号；
+   - **内置「反馈与功能建议（发邮箱）」入口**（右上角 `•••` 与大屏顶栏均有），打开系统邮件核对后手动发送，零静默外传；全部扫描、裁剪与状态数据均留在本机。
 
 ![Beta Hub 中文界面。组织图显示统筹、三位负责人及各自的项目，左下是桌面悬浮球。](images/cover.jpg)
 
@@ -11,7 +33,7 @@
 ![桌面悬浮球的三个状态。蓝色角标显示运行中的进程数，橙色角标显示待批数。悬停预览两条摘要，点击展开组织图。](images/desktop.jpg)
 
 - **看一眼**　蓝色数字是运行中的进程数，包含会话。橙色数字是待批事项数。
-- **悬停**　看两条项目摘要和运行时长。**单击**展开完整面板，默认显示 3 秒。**长按**可以一直查看，松手收起。
+- **悬停**　看两条项目摘要和运行时长。**单击**展开完整面板，新设置默认显示 1 秒（已有自定义值保留，范围 1–60 秒；悬停触发仍为 0.32 秒）。**长按**可以一直查看，松手收起。
 - **右击球体**　设置 1–60 秒的显示时长，也能选择移开收起、仅长按或点击常驻。
 - **打开 Orca**　从悬浮面板回到对应页签。默认在 Beta Hub 侧栏显示时隐藏悬浮球，关掉侧栏后恢复。
 
@@ -35,7 +57,7 @@
 在 Orca 桌面版的「设置 → 插件」搜索 **Beta Hub**，核对发布者 **a97652216-oss**。如果目录尚未显示最新版，选择「添加插件 → 从 Git URL」，粘贴下方地址。
 
 ```text
-https://github.com/a97652216-oss/beta-for-orca#v1.0.4
+https://github.com/a97652216-oss/beta-for-orca#v1.0.5
 ```
 
 安装前请查看[代码与权限说明](INSTALL.md)。插件会以你的系统账户权限运行 Node.js 代码，读取工作区和代理状态、调用本机 Orca 命令并保存偏好。
@@ -55,8 +77,18 @@ https://github.com/a97652216-oss/beta-for-orca#v1.0.4
 Search for **Beta Hub** in Settings → Plugins or [install from Git](INSTALL.md). Verify the publisher **a97652216-oss**. The plugin runs a trusted Node.js worker with your account’s access. Review its code and permissions before enabling it.
 
 ```sh
-orca plugin install a97652216-oss/beta-for-orca@v1.0.4
+orca plugin install a97652216-oss/beta-for-orca@v1.1.6
 ```
+
+### Highlights (v1.1.6)
+- **Full-screen dynamic media review studio**: inspect UI screenshots, paired comparisons, stitched `side-by-side` PNGs, videos (`.mp4/.mov/.webm` streamed via `HTTP Range 206`) and audio in one place. Landscape pairs auto-stack top/bottom to fill width, portrait pairs stay side-by-side (`Auto / Stack / Side`).
+- **Annotate anything + human Approve / Reject workflow**: draw pinpoint crop boxes (`[C]`) on any image or captured video frame (with exact timecode, pixel coordinates, and saved PNG crops), mark **Approve (`[T]`) / Skip (`[S]`) / Reject (`[R]`)** with smooth `Auto-next` and zero flicker, batch-act with `⌘Z` undo, and export or dispatch a complete `FEEDBACK.md` bundle.
+- **Opt-in zero-anxiety review + auto-clear on completion**: scanned media rests quietly in the Library; only explicit `NEEDS_BOSS_REVIEW`, opted-in rules, manually promoted items, or real `Needs you` decisions enter Pending. Completed tasks automatically clear stale review badges.
+- **Product-line overview in 3 seconds**: human-readable product cards instead of raw workspace jargon, with idle/history folded by default.
+- **AI pre-review & acceptance criteria export**: inline AI/QA pre-review hints plus one-click clustered acceptance standards export (`MD / JSON`).
+- **Mac desktop floating orb, 7 themes, email feedback & local-first privacy**: includes the native Orca obsidian theme (AA+ contrast), dynamic manifest version badge, in-app email suggestion modal, and zero cloud uploads.
+
+If Beta Hub helps your workflow, consider giving it a ⭐ on [GitHub (a97652216-oss/beta-for-orca)](https://github.com/a97652216-oss/beta-for-orca).
 
 Click **Beta Hub** in the status bar. Choose a lead in **Layout**. Switch views with **1–4**. **More → Desktop orb** offers an optional companion for Apple silicon Macs running macOS 14 or later with Apple developer tools and Swift. It builds locally from the included source. Hover to preview projects, click to expand or hold to peek. The orb hides while the Beta Hub sidebar is visible.
 
