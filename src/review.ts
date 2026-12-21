@@ -1599,7 +1599,6 @@ export class ReviewService {
         'orchestration', 'send',
         '--to', recipient,
         '--type', 'handoff',
-        '--delivery', 'immediate',
         '--subject', `Boss 审稿返修包（${stamp}）`,
         '--body-file', feedbackPath
       ])
@@ -1614,13 +1613,15 @@ export class ReviewService {
         message: m ? `已真实发送给 ${recipientLabel}（${m[1]}）` : `已发送给 ${recipientLabel} 并落盘。`
       }
     } catch (err) {
+      const e = err as { stderr?: string; stdout?: string; message?: string }
+      const detail = String(e?.stderr || e?.stdout || e?.message || err).trim().slice(0, 180)
       return {
         ok: false,
         dispatched: false,
         recipient: recipientLabel,
         feedbackPath,
         markdown,
-        message: `发送失败（已保底落盘 ${feedbackPath}）：${String((err as Error)?.message ?? err).slice(0, 160)}`
+        message: `发送失败（已保底落盘 ${feedbackPath}）：${detail}`
       }
     }
   }
