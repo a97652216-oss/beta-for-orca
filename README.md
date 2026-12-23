@@ -128,6 +128,23 @@ Review permissions and security notes in [INSTALL.md](INSTALL.md). If Beta Hub h
 
 ---
 
+## ☕ 支持一下 / Support
+
+Beta Hub 完全开源、免费使用。如果它刚好帮你省下了一点时间，点个 ⭐ Star，或者把它分享给同样在用 Orca 的朋友，就已经是对我很大的鼓励了。
+
+如果你正好有余力，也想顺手请我喝杯咖啡，支持后续的维护和更新，下面留了两个随缘的入口——完全看你心意，不必有任何负担。
+
+<table>
+  <tr>
+    <td align="center"><a href="https://ifdian.net/a/a97652216"><img src="images/afdian-qr.png" width="210" alt="爱发电 · 请我喝杯咖啡"></a><br>国内 · <a href="https://ifdian.net/a/a97652216">爱发电</a></td>
+    <td align="center"><a href="https://payhip.com/b/wGrLu"><img src="images/payhip-qr.png" width="210" alt="Payhip · Buy Me a Coffee"></a><br>Overseas · <a href="https://payhip.com/b/wGrLu">Payhip</a></td>
+  </tr>
+</table>
+
+Beta Hub is free and open source. If it happened to save you a bit of time, a ⭐ star or sharing it with a fellow Orca user already means a lot. And if you ever feel like buying me a coffee to support ongoing maintenance, the two links above are there whenever you like — entirely optional, no pressure at all.
+
+---
+
 ### The optional state file
 
 下列兼容字段及测试数据沿用上游 Regia 格式。
