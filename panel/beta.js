@@ -178,3 +178,94 @@ async function deliver(ev,save) {
 }
 $('save').onclick=ev=>deliver(ev,true)
 $('compose').onclick=ev=>deliver(ev,false)
+
+// ---------- 手动检查更新与一键更新（零后台轮询、零静默强更） ----------
+const updateModal=document.createElement('dialog')
+updateModal.id='update-dialog'
+updateModal.setAttribute('aria-labelledby','update-title')
+updateModal.innerHTML=`
+  <header><b id="update-title">检查更新</b><button id="update-close" type="button">关闭</button></header>
+  <p id="update-status" role="status">正在查询 GitHub 最新版本…</p>
+  <pre id="update-notes" hidden style="white-space:pre-wrap;font-size:12px;opacity:.85;max-height:140px;overflow:auto;margin:6px 0"></pre>
+  <code id="update-cmd" hidden style="display:block;font-size:11px;padding:6px 8px;border-radius:6px;background:rgba(128,128,128,.14);word-break:break-all;margin:6px 0"></code>
+  <div id="update-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <button id="update-run" type="button" hidden>一键更新</button>
+    <button id="update-copy" type="button" hidden>复制命令</button>
+    <button id="update-open" type="button" hidden>查看 Release</button>
+  </div>`
+document.body.append(updateModal)
+let updateInfo=null
+const setUpdateCmd=cmd=>{
+  const el=$('update-cmd')
+  el.textContent=cmd||''
+  el.hidden=!cmd
+  $('update-copy').hidden=!cmd
+}
+async function openCheckUpdate() {
+  const more=$('more')
+  if (more?.open) more.close()
+  show(true)
+  updateInfo=null
+  $('update-status').textContent='正在查询 GitHub 最新版本…'
+  $('update-notes').hidden=true
+  $('update-run').hidden=true
+  $('update-run').disabled=false
+  $('update-open').hidden=true
+  setUpdateCmd('')
+  updateModal.showModal()
+  try {
+    const r=await api.plugin.request('beta.update.check')
+    updateInfo=r
+    if (r?.url) $('update-open').hidden=false
+    if (!r?.ok) {
+      $('update-status').textContent=r?.message||'检查更新失败，请稍后重试。'
+      setUpdateCmd(r?.command||'')
+      return
+    }
+    if (r.hasUpdate) {
+      $('update-status').textContent=`发现新版本 v${r.latest}（当前 v${r.current}）`
+      if (r.notes) { $('update-notes').textContent=r.notes; $('update-notes').hidden=false }
+      $('update-run').hidden=false
+      setUpdateCmd(r.command)
+    } else {
+      $('update-status').textContent=`已是最新版本（v${r.current||r.latest}）`
+    }
+  } catch {
+    $('update-status').textContent='检查更新失败，请稍后重试。'
+  }
+}
+$('check-update')?.addEventListener('click',()=>{ void openCheckUpdate() })
+$('update-close').onclick=()=>updateModal.close()
+$('update-copy').onclick=async()=>{
+  const cmd=$('update-cmd').textContent
+  if (!cmd) return
+  try {
+    await navigator.clipboard.writeText(cmd)
+    $('update-status').textContent='已复制更新命令，粘贴到终端回车即可。'
+  } catch {
+    $('update-status').textContent='复制失败，请手动选中上方命令复制。'
+  }
+}
+$('update-open').onclick=()=>{
+  const url=updateInfo?.url||'https://github.com/a97652216-oss/beta-for-orca/releases'
+  if (api.shell?.openExternal) void api.shell.openExternal(url)
+  else window.open(url,'_blank','noopener')
+}
+$('update-run').onclick=async()=>{
+  const btn=$('update-run')
+  btn.disabled=true
+  $('update-status').textContent='正在通过 Orca 官方命令更新，请稍候…'
+  try {
+    const r=await api.plugin.request('beta.update.run')
+    $('update-status').textContent=r?.message||'更新完成。'
+    if (r?.status==='updated') {
+      btn.hidden=true
+    } else {
+      btn.disabled=false
+      if (r?.command) setUpdateCmd(r.command)
+    }
+  } catch {
+    btn.disabled=false
+    $('update-status').textContent='自动更新未完成，请复制上方命令手动更新。'
+  }
+}

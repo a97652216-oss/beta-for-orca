@@ -15,6 +15,7 @@ import {pendingPrompts} from './board'
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import { mailBridge } from './mail'
+import { readFile } from 'node:fs/promises'
 import { sidebar } from './sidebar'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, leggiCliAGiri, leggiFoto, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, mandaScelta, memoriaCli, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
@@ -838,6 +839,78 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   const visibility = sidebar(orca, dip)
   orca.panels.handle('beta.sidebar', visibility.pulse)
+  const compareSemver = (a: string, b: string): number => {
+    const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+    const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+    for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+      const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+      if (d !== 0) return d
+    }
+    return 0
+  }
+  const readCurrentVersion = async (): Promise<string> => {
+    try {
+      const p = fileURLToPath(new URL('../orca-plugin.json', import.meta.url))
+      const raw = JSON.parse(await readFile(p, 'utf8'))
+      return typeof raw?.version === 'string' ? raw.version : ''
+    } catch {
+      return ''
+    }
+  }
+  const UPDATE_REPO = 'a97652216-oss/beta-for-orca'
+  const updateCmd = `orca plugin update ${pluginKey}`
+  let lastLatestTag = ''
+  orca.panels.handle('beta.update.check', async () => {
+    const current = await readCurrentVersion()
+    try {
+      const ac = new AbortController()
+      const t = setTimeout(() => ac.abort(), 8000)
+      const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'beta-hub' },
+        signal: ac.signal
+      }).finally(() => clearTimeout(t))
+      if (!res.ok) return { ok: false, current, latest: '', hasUpdate: false, message: `检查更新失败（HTTP ${res.status}）`, command: updateCmd, url: `https://github.com/${UPDATE_REPO}/releases` }
+      const data: any = await res.json()
+      const tag = typeof data?.tag_name === 'string' ? data.tag_name.trim() : ''
+      const latest = tag.replace(/^v/i, '')
+      lastLatestTag = tag || (latest ? `v${latest}` : '')
+      const hasUpdate = Boolean(current && latest && compareSemver(latest, current) > 0)
+      return {
+        ok: true,
+        current,
+        latest,
+        tag: lastLatestTag,
+        hasUpdate,
+        url: typeof data?.html_url === 'string' ? data.html_url : `https://github.com/${UPDATE_REPO}/releases`,
+        notes: typeof data?.body === 'string' ? data.body.trim().slice(0, 800) : '',
+        command: updateCmd,
+        installCommand: lastLatestTag ? `orca plugin install ${UPDATE_REPO}@${lastLatestTag}` : `orca plugin install ${UPDATE_REPO}`
+      }
+    } catch {
+      return { ok: false, current, latest: '', hasUpdate: false, message: '无法连接 GitHub，请检查网络或稍后重试。', command: updateCmd, url: `https://github.com/${UPDATE_REPO}/releases` }
+    }
+  })
+  orca.panels.handle('beta.update.run', async () => {
+    const installCommand = lastLatestTag ? `orca plugin install ${UPDATE_REPO}@${lastLatestTag}` : `orca plugin install ${UPDATE_REPO}`
+    try {
+      const exe = eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria)
+      const out = await dip.lancia(exe, ['plugin', 'update', pluginKey, '--json'])
+      let parsed: any = null
+      try { parsed = JSON.parse(out) } catch {}
+      if (parsed?.ok) return { status: 'updated', message: '已更新到最新版本，重新打开面板即可生效。', command: updateCmd }
+      const rawText = String(out ?? '')
+      if (/approval_required|approval_stale/i.test(rawText)) {
+        return { status: 'approval_required', message: '新版需要重新确认权限，请复制下方命令在终端确认授权。', command: installCommand }
+      }
+      return { status: 'manual', message: '自动更新未成功，请复制下方命令在终端手动更新。', command: installCommand }
+    } catch (e: unknown) {
+      const msg = messaggio(e)
+      if (/approval_required|approval_stale/i.test(msg)) {
+        return { status: 'approval_required', message: '新版需要重新确认权限，请复制下方命令在终端确认授权。', command: installCommand }
+      }
+      return { status: 'manual', message: '自动更新未完成（可能原安装自本地目录），请复制下方命令更新。', command: installCommand }
+    }
+  })
   orca.commands.register(COMANDO, async () => {
     try {
       const exe = eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria)
