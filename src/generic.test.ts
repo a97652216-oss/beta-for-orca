@@ -4,7 +4,7 @@
 import { afterEach, assert, mockHost, mountWorker, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { BOTS, HOME, demoCli, demoHomes, demoSandbox, demoState } from '../demo/demo.mjs'
-import { argomentiDi, cliDiLinux, cliDiWindows, COMANDI, envPerLaCli, eseguibileBuono, eseguibiliCli, leggiCliAGiri, leggiMascotta, leggiSandbox, mascotteOrca, memoriaCli, ORCA_APP, RIPROVA_BOT_MS, RIPROVA_SERVER_MS, type Dipendenze, type Posto } from './fonti'
+import { argomentiDi, cliDiLinux, cliDiWindows, COMANDI, envPerLaCli, eseguibileBuono, eseguibiliCli, leggiCliAGiri, leggiMascotta, leggiPfp, leggiSandbox, mascotteOrca, memoriaCli, ORCA_APP, RIPROVA_BOT_MS, RIPROVA_SERVER_MS, tipoImmagine, type Dipendenze, type Posto } from './fonti'
 import { componi, componiCoda, leggiTitolo, normaCli, normaMotore, normaSandbox, orchestratoreTra, ordinaProgetti, proveFinite, serverDi, testoAvviso, voceBarra } from './norma'
 import { impostazioniDa, NEUTRE, NOME, type Opzioni } from './opzioni'
 import { avvia, deactivate } from './worker'
@@ -921,6 +921,52 @@ test('a bot\'s mascot is read from the Orca app on this machine, and only a plai
     assert.equal(await leggiMascotta(con({ 'N1-AbCdEf12.svg': svg(cattivo) }), 'N1', null, [cartella]), null, cattivo)
   }
   assert.equal(await leggiMascotta(con({}), 'N1', null, ['/no/such/folder']), null)
+})
+
+test('custom uploaded avatars work on Windows paths, Chinese folder names, and WebP/JPEG files', async () => {
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20])
+  const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
+  assert.deepEqual(tipoImmagine('avatar.webp', webpBytes), { mime: 'image/webp', intera: false })
+  assert.deepEqual(tipoImmagine('avatar.jpeg', jpgBytes), { mime: 'image/jpeg', intera: false })
+
+  // Windows realpath returns backslashes and different drive-letter case.
+  const winRoot = 'C:\\Users\\demo\\.orca\\bots'
+  const winTarget = `${winRoot}\\phone-bot\\avatar.webp`
+  const winDip: Dipendenze = {
+    ...finte().dip,
+    stato: async (p) => {
+      if (p.endsWith('avatar.webp')) return { file: true, byte: webpBytes.length, modificato: 12 }
+      throw new Error('ENOENT')
+    },
+    vero: async () => winTarget.toLowerCase(),
+    leggiByte: async () => webpBytes
+  }
+  const winAvatar = await leggiPfp(winDip, winRoot, 'phone-bot', 'up1')
+  assert.equal(winAvatar?.url.startsWith('data:image/webp;base64,'), true)
+
+  // Chinese bot folder name is accepted; path traversal is still blocked.
+  const zhDip: Dipendenze = {
+    ...finte().dip,
+    stato: async (p) => {
+      if (p.endsWith('avatar.jpg')) return { file: true, byte: jpgBytes.length, modificato: 20 }
+      throw new Error('ENOENT')
+    },
+    vero: async (p) => p,
+    leggiByte: async () => jpgBytes
+  }
+  const zhAvatar = await leggiPfp(zhDip, '/home/demo/.orca/bots', '手机测试组', 'up2')
+  assert.equal(zhAvatar?.url.startsWith('data:image/jpeg;base64,'), true)
+  assert.equal(await leggiPfp(zhDip, '/home/demo/.orca/bots', '../evil', 'up3'), null)
+
+  // macOS mascotteOrca includes custom resourcesPath and ~/Applications when provided.
+  assert.deepEqual(
+    mascotteOrca('darwin', { HOME: '/Users/demo' }, '/Custom/Orca.app/Contents/Resources'),
+    [
+      '/Custom/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets',
+      '/Users/demo/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets',
+      '/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets'
+    ]
+  )
 })
 
 // ---------- client and server: this machine shows, a paired Orca server holds the bots ----------

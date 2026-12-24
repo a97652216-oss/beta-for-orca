@@ -221,7 +221,7 @@ document.addEventListener('error', (evento) => {
 const sue = new Map()
 const chieste = new Map()
 const guaste = new Set()
-const IMMAGINE = /^data:image\/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$/
+const IMMAGINE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
 function vesti(el) {
   for (const f of el.querySelectorAll('[data-sua]')) {
     const { sua: id, impronta } = f.dataset

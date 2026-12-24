@@ -66,9 +66,9 @@ export const CASE_BOT = '~/.orca/bots'
  * L'immagine di un bot che in Orca ha un avatar caricato (`upload:…`), nella sua casa: solo questi nomi,
  * in quest'ordine. `avatar.png` è il file che mostra Orca (512 px); i `pfp.*` sono solo il ripiego se manca.
  */
-export const NOMI_PFP = ['avatar.png', 'pfp.png', 'pfp.svg', 'pfp.jpg'] as const
+export const NOMI_PFP = ['avatar.png', 'avatar.jpg', 'avatar.jpeg', 'avatar.webp', 'avatar.svg', 'pfp.png', 'pfp.svg', 'pfp.jpg', 'pfp.jpeg', 'pfp.webp'] as const
 /** I file di una casa di bot che cambiano la sua faccia: quando cambiano, il pannello si aggiorna. */
-export const FILE_DI_CASA = /^(bot\.json|avatar\.png|pfp\.(png|svg|jpg))$/
+export const FILE_DI_CASA = /^(bot\.json|(avatar|pfp)\.(png|svg|jpg|jpeg|webp))$/i
 /**
  * Dove l'app di Orca tiene le sue mascotte, su questa macchina. Il plugin non le porta con sé: le legge
  * da qui, dall'Orca di chi lo usa, come legge l'immagine caricata di un bot. Se la cartella non c'è
@@ -89,7 +89,12 @@ export function mascotteOrca(
     const radici = [risorse, eseguibile ? win32.join(win32.dirname(eseguibile), 'resources') : '', ...installate.map((x) => x && `${x}\\resources`)].filter((x): x is string => Boolean(x))
     return [...new Set(radici.map((r) => `${r}\\app.asar.unpacked\\out\\renderer\\assets`))]
   }
-  return ['/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets']
+  const radiciDarwin = [
+    risorse ? `${risorse}/app.asar.unpacked/out/renderer/assets` : '',
+    env.HOME ? `${env.HOME}/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets` : '',
+    '/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/renderer/assets',
+  ].filter((x): x is string => Boolean(x))
+  return [...new Set(radiciDarwin)]
 }
 /** La lista di questa macchina, calcolata una volta: con `LOCALAPPDATA` rimesso dove il worker non lo riceve. */
 export const MASCOTTE_ORCA = mascotteOrca(process.platform, envPerLaCli())
@@ -98,7 +103,7 @@ const FILE_MASCOTTA = /^([A-Z][0-9])-[A-Za-z0-9_-]{6,12}\.svg$/
 /** Un SVG da mostrare come immagine non deve portare codice né risorse esterne. */
 const SVG_VIETATO = /<script|<foreignObject|\son[a-z]+\s*=|href\s*=\s*["'](?!#)|url\(\s*["']?(?!#)/i
 /** Una foto più grande non viene letta. */
-export const MASSIMO_PFP = 1024 * 1024
+export const MASSIMO_PFP = 4 * 1024 * 1024
 
 /**
  * La sandbox degli audit, se su questa macchina c'è: `attive/<id>.json` per ogni prova in corso,
@@ -765,7 +770,11 @@ export async function leggiMotore(dip: Dipendenze, percorso: string): Promise<an
   return JSON.parse(await dip.leggiFile(espandi(percorso.trim(), dip.casa)))
 }
 
-const NOME_CASA = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const NOME_CASA = /^(?!\.)(?!.*\.\.)[^/\\\x00-\x1f]{1,64}$/
+const normPercorso = (p: string): string => {
+  const n = p.replace(/\\/g, '/')
+  return /^[A-Za-z]:\//.test(n) ? n.toLowerCase() : n
+}
 
 /**
  * Che immagine è, dai suoi byte e non dal nome: un file che non è quello che dice di essere si scarta.
@@ -773,14 +782,20 @@ const NOME_CASA = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
  * centrata; una foto piena (JPEG, PNG senza alfa) riempie il riquadro e si ritaglia ai lati.
  */
 export function tipoImmagine(nome: string, b: Uint8Array): { mime: string; intera: boolean } | null {
+  const n = nome.toLowerCase()
   const inizio = (firma: number[]) => firma.every((x, i) => b[i] === x)
-  if (nome === 'pfp.png' || nome === 'avatar.png') {
+  if (n.endsWith('.png')) {
     // Firma PNG, poi IHDR: il tipo di colore (byte 25) 4 o 6 ha l'alfa.
     if (b.length < 33 || !inizio([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return null
     return { mime: 'image/png', intera: b[25] === 4 || b[25] === 6 }
   }
-  if (nome === 'pfp.jpg') return b.length > 3 && inizio([0xff, 0xd8, 0xff]) ? { mime: 'image/jpeg', intera: false } : null
-  if (nome === 'pfp.svg') return /^﻿?\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(new TextDecoder().decode(b.subarray(0, 2048))) ? { mime: 'image/svg+xml', intera: true } : null
+  if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return b.length > 3 && inizio([0xff, 0xd8, 0xff]) ? { mime: 'image/jpeg', intera: false } : null
+  if (n.endsWith('.webp')) {
+    const riff = inizio([0x52, 0x49, 0x46, 0x46])
+    const webp = b.length >= 12 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+    return riff && webp ? { mime: 'image/webp', intera: false } : null
+  }
+  if (n.endsWith('.svg')) return /^﻿?\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(new TextDecoder().decode(b.subarray(0, 2048))) ? { mime: 'image/svg+xml', intera: true } : null
   return null
 }
 
@@ -800,7 +815,7 @@ export async function leggiPfp(dip: Dipendenze, radiceVera: string, casa: string
       const percorso = `${radiceVera}/${casa}/${nome}`
       const s = await dip.stato(percorso)
       if (!s.file || s.byte < 1 || s.byte > MASSIMO_PFP) continue
-      if ((await dip.vero(percorso)) !== percorso) continue
+      if (normPercorso(await dip.vero(percorso)) !== normPercorso(percorso)) continue
       const impronta = `${chiave ? chiave + ':' : ''}${nome}:${s.byte}:${s.modificato}`
       if (prima?.impronta === impronta) return prima
       const byte = await dip.leggiByte(percorso, MASSIMO_PFP)

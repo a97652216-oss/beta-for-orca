@@ -1,3 +1,10 @@
+# 1.2.7
+
+- 修复 Windows 端自定义头像（`upload:`）全部回退默认像素图标的跨平台路径 bug：`leggiPfp()` 比较 `realpath` 时统一归一化 `/` 与 `\`（及 Windows 盘符大小写），不再因分隔符差异误判拦截。
+- 支持更多常见 Bot 头像格式与文件名：新增 `.webp`、`.jpeg` 及 `avatar.jpg / jpeg / webp / svg` 读取与前端渲染校验（保留魔数校验），单图上限由 `1 MB` 放宽至 `4 MB`。
+- 放宽 `~/.orca/bots/` 目录名正则 `NOME_CASA`（仍拦截 `..`、`/`、`\` 与控制字符），支持中文或含空格的机器人目录读取自定义头像。
+- macOS 预设形象 `mascotteOrca()` 补齐 `process.resourcesPath` 与 `~/Applications/Orca.app` 搜索路径，避免非默认安装目录读取失败。
+
 # 1.0.8
 
 - P0 配置迁移受控隔离补齐：`auto / status / import` 三个迁移通道统一收进 `isMigrationDisabled` 与 `isIsolatedTestMode` 隔离守卫，禁用或隔离模式下全通道零文件系统访问、绝不回退真实 `storage.json`。
