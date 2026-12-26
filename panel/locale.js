@@ -1,6 +1,7 @@
 // Translate interface literals only. Agent names, conversations, tasks, quotes
 // and filenames are interpolated after translation, never searched for labels.
 const labels={
+'空闲':'Idle','已限额':'Limit reached','请检查用量和重置时间':'Check usage and reset time','长时间未更新':'No recent update','持续':'For','其余任务':'More tasks',
 '待同步':'Sync pending',
 '桌面悬浮球':'Desktop orb',
 'Orca 应用内打开 Beta Hub（非系统全局）':'Open Beta Hub in Orca only (not system-wide)',
@@ -36,7 +37,7 @@ export const t=value=>english() && Object.hasOwn(labels,value)?labels[value]:val
 export const errorText=value=>english() && /[\u4e00-\u9fff]/.test(value||'') ? labels[value]||'Action not confirmed. Check the original record in Orca.':value
 const staticLabels=[]
 export function taskTitle(value){return value==='未提供任务标题'?t(value):value}
-export function taskReason(value){return ['需要在 Orca 中确认授权','代理正在等待输入','宿主未提供阻塞原因'].includes(value)?t(value):value}
+export function taskReason(value){return ['请检查用量和重置时间','需要在 Orca 中确认授权','代理正在等待输入','宿主未提供阻塞原因'].includes(value)?t(value):value}
 export function bindLabels(root){
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT)
   while(walker.nextNode()){

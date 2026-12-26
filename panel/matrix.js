@@ -1,5 +1,5 @@
 // Adapt the live projection for the original diagram, pips and detail tables.
-const state = { working:'al lavoro', permission:'aspetta te', blocked:'aspetta te', waiting:'aspetta te', error:'errore', failed:'errore' }
+const state = { working:'al lavoro', permission:'aspetta te', blocked:'aspetta te', waiting:'aspetta te', quota:'errore', error:'errore', failed:'errore' }
 const pip = { 'al lavoro':'lavoro', 'aspetta te':'aspetta', errore:'errore' }
 export function threads(tasks) {
   return tasks.map(t => ({

@@ -18,6 +18,8 @@
   background: var(--bg, #0c0c0e);
   overflow: hidden;
 }
+/* In Orca the containing main scrolls and has no definite child height. */
+body.zoomed #rv-host, #rv-host.is-stage-open {height:max(490px,70vh)}
 
 /* Top bar */
 .rv-head {
@@ -211,6 +213,7 @@
   flex: none;
 }
 .rv-standalone .rv-body,
+.rv-root.is-stage-open .rv-body,
 body.zoomed .rv-body {
   display: grid;
   grid-template-columns: minmax(256px, 300px) minmax(0, 1fr);
@@ -230,6 +233,7 @@ body.zoomed .rv-body {
   position: relative;
 }
 .rv-standalone .rv-list-pane,
+.rv-root.is-stage-open .rv-list-pane,
 body.zoomed .rv-list-pane {
   min-height: 0;
   border-right: 1px solid var(--riga, #27272e);
@@ -245,6 +249,7 @@ body.zoomed .rv-list-pane {
   padding-right: 2px;
 }
 .rv-standalone .rv-list,
+.rv-root.is-stage-open .rv-list,
 body.zoomed .rv-list {
   overflow-y: auto;
   min-height: 0;
@@ -882,6 +887,7 @@ body.zoomed .rv-stage-pane,
   border-radius: 9px;
 }
 .rv-notice {
+  overflow-wrap:anywhere;
   font-size: 11px;
   color: var(--menta, #5eead4);
   min-height: 15px;
@@ -1017,4 +1023,59 @@ body.zoomed .rv-stage-pane,
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Fit the image AND annotation layer to the same scrollable content box. */
+.rv-viewport {
+  container-type: size;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.rv-viewport > [data-rv-crop-side] {
+  margin: auto;
+  flex: none;
+  border: 0;
+  width: calc(min(100cqw,100cqh * var(--rv-ratio,1)) * var(--rv-zoom,1));
+  aspect-ratio: var(--rv-ratio,1);
+  max-width: none;
+  max-height: none;
+}
+.rv-viewport > [data-rv-crop-side][hidden] {display:none}
+.rv-viewport img[data-rv-stage] {
+  display:block;
+  width:100%;
+  height:100%;
+  max-height:none;
+  max-width:none;
+  object-fit:contain;
+  user-select:none;
+}
+.rv-slider.is-crop-mode .rv-slider-after {clip-path:none !important}
+.rv-slider.is-crop-mode :is(.rv-slider-tag.l,.rv-slider-line) {display:none}
+.rv-crop-surface.is-crop-mode .rv-crop-box,.rv-slider.is-crop-mode .rv-crop-box {pointer-events:none}
+.rv-crop-chip {max-width:320px}
+.rv-crop-chip .rv-mini-btn {flex:none}
+.rv-copy-fallback {box-sizing:border-box;width:100%;resize:vertical;font:inherit;color:var(--testo);background:var(--pan)}
+[data-rv-zoom="fit"] {min-width:5ch;font-variant-numeric:tabular-nums}
+@media (max-width: 900px) {
+  .rv-root.is-stage-open .rv-body, body.zoomed .rv-body {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(128px,24vh) minmax(450px,1fr);
+    overflow:auto;
+  }
+  .rv-root.is-stage-open .rv-list-pane, body.zoomed .rv-list-pane {border-right:0;padding-right:0}
+  .rv-decision-bar {flex-wrap:wrap;padding:5px}
+  .rv-dec-btn {padding:4px 6px;font-size:11px}
+  .rv-note {min-width:10ch}
+}
+@media (max-width:420px) {
+  .rv-stage-pane {overflow:auto}
+  .rv-stage-scroll {min-height:165px}
+  .rv-decision-bar .rv-dec-btn {padding:4px;font-size:10px}
 }

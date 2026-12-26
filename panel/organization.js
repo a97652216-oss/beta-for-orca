@@ -1,12 +1,30 @@
 import {t as ui, english, taskTitle, taskReason} from './locale.js'
 import {arrange,identity,clean} from './layout.js'
 // Presentation only. The worker resolves dispatch provenance from active jobs.
-const states = { stale:'待同步', idle:'待命', working:'运行中', permission:'待授权', waiting:'待输入', blocked:'受阻', error:'出错', failed:'失败' }
+const states = { stale:'待同步', idle:'空闲', quota:'已限额', working:'运行中', permission:'待授权', waiting:'待输入', blocked:'受阻', error:'出错', failed:'失败' }
 export function tone(rows,decision=false) {
+  if (rows.some(t=>['quota','error','failed','blocked'].includes(t.state))) return 'fault'
   if (rows.some(t=>t.state==='working')) return 'running'
-  if (rows.some(t=>['error','failed','blocked'].includes(t.state))) return 'fault'
   if (decision || rows.some(t=>['waiting','permission'].includes(t.state))) return 'waiting'
   return 'idle'
+}
+// An old activity timestamp alone never establishes a failure.
+export function attention(rows, now) {
+  return rows.find(t=>t.state==='quota') || rows.find(t=>tone([t])==='fault') ||
+    rows.find(t=>t.state==='working' && t.updated>0 && now-t.updated>=15*60_000 && !(t.started>t.updated))
+}
+export function warning(t) {
+  return t.state==='working' ? ui('长时间未更新') : ui(states[t.state] || '未知')
+}
+export function elapsedLabel(start, now) {
+  if (!(start > 0 && start <= now)) return ui('时长未知')
+  const seconds=Math.floor((now-start)/1000)
+  const pad=n=>String(n).padStart(2,'0')
+  return [Math.floor(seconds/3600),pad(Math.floor(seconds/60)%60),pad(seconds%60)].join(':')
+}
+export function ageTag(start, now) {
+  const age = elapsedLabel(start, now)
+  return start>0 && start<=now ? `<time class="age" data-age="${Number(start)}">${age}</time>` : age
 }
 export function shortProject(name) {
   return name.trim().replace(/^\d{2}[-–—]\d{2}(?:\s*[·:：、_-]\s*|\s+|(?=\p{L}))/u,'').trim() || name.trim()
@@ -83,7 +101,6 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
   const allRows=[...rows, ...projectRows.filter(p => !rows.some(r => r.key === p.key))]
   const unlinked=projectRows.filter(t=>t.projectKey && !lookup(t.owner) && !lookup(t.groupHint) && !lookup(t.senderId) && t.sender!=='Boss')
   const {lead,owners,mode}=arrange(q,people,rows,layout)
-  const elapsed = t => t.started > 0 && t.started <= now ? durata((now-t.started)/1000) : ui('时长未知')
   const facts = new Map()
   const idOf = b => 'person-' + b.id
   function node(id, cls, label, content, related, extra='') {
@@ -98,20 +115,30 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
     `<span class="boss-avatar" data-boss-avatar><img alt="" src="${e(bossSrc)}" onerror="this.parentElement.classList.add('is-broken')"><span class="boss-badge" aria-hidden="true">B</span></span><strong>Boss</strong>`,
     rows.filter(t => !t.senderId && t.sender === 'Boss')
   )
+  const highlights = []
   function person(b) {
     const related = allRows.filter(t => t.owner === b.id || t.senderId === b.id)
     const linked=projectRows.filter(t=>t.projectKey && !t.owner && t.groupHint===b.id)
-    const live = related.filter(t => t.state === 'working')
+    // Dispatching a worker owned by another Bot does not transfer its limit.
+    const assigned = [...related.filter(t=>!t.owner || t.owner===b.id),...linked]
+    const live = assigned.filter(t => t.state === 'working')
     const role = ui(b === lead ? '统筹' : '负责人')
     const decision=view.data?.pending.some(r=>r.bot===b.id)
-    const branch=linked.some(t=>t.state==='working')
-    const state=tone([...related,...linked],decision)
-    const status = branch && !live.length ? (english()?'Project live':'项目运行') : live.length ? (live.length===1?ui('运行中'):ui('运行')+' '+live.length) : state==='fault'?ui('出错'):state==='waiting'?ui(decision?'需确认':'待处理') : q.matrixPartial || q.board?.partial ? ui('未读全') : ui('待命')
+    const alert=attention(assigned,now)
+    const state=tone(assigned,decision)
+    const main=live.find(t=>!sessions.has(t.key)) || live[0] || alert || assigned.find(t=>tone([t])==='waiting')
+    const status=state==='fault' ? warning(alert)+(live.length ? ' · '+ui('运行')+' '+live.length : '') : live.length ? (live.length===1?ui('运行中'):ui('运行')+' '+live.length) :
+      state==='waiting' ? ui(decision?'需确认':'待处理') : q.matrixPartial || q.board?.partial ? ui('未读全') : ui('空闲')
     const short=b===lead ? b.nome : b.nome.split(/\s*·\s*/)[0] || b.nome
+    const title=t=>t.action && t.action!=='未提供任务标题' ? taskTitle(t.action) : t.project || ui('未提供任务标题')
     const sub=(b===lead?ui('统筹')+' · ':'')+status
+    const hint=[b.nome,role,status,main && title(main),main && elapsedLabel(main.started,now),decision && ui('需确认')].filter(Boolean).join(' · ')
+    const activity=main ? `<span class="unit-task">${e(title(main))}</span>${ageTag(main.started,now)}` : ''
+    if(alert) highlights.push(`<button class="unit-alert" data-node="${e(idOf(b))}" data-tone="${state==='fault'?'fault':'waiting'}"><b>${e(short)} · ${e(warning(alert))}</b><span>${e(title(alert))}</span>${ageTag(alert.started,now)}</button>`)
+    if (b!==lead && live.length && main!==alert) highlights.push(`<button class="unit-alert narrow-task" data-node="${e(idOf(b))}" data-tone="running"><b>${e(short)}</b><span>${e(title(main))}</span>${ageTag(main.started,now)}</button>`)
     const image = ritratto({nome:b.nome,bot:true,foto:b.foto,sua:suaDi(b),emoji:b.emoji})
-    return node(idOf(b),(b === lead ? 'lead' : 'owner')+(state==='running' ? ' live' : ''),b.nome+' · '+role,
-      image+`<span><strong>${e(short)}</strong><small>${sub}</small></span>`,[...new Set([...related,...linked,...(b===lead?unlinked:[])])],`data-review="${Boolean(decision)}" data-tone="${state}" title="${e(b.nome+' · '+status)}" aria-label="${e(b.nome+' · '+role+' · '+status+(decision && state==='running'?' · '+ui('需确认'):''))}" data-full="${e(b.nome)}" data-person="${e(identity(b))}"`)
+    return node(idOf(b),(b === lead ? 'lead' : 'owner')+(live.length ? ' live' : ''),b.nome+' · '+role,
+      image+`<span><strong>${e(short)}</strong><small>${e(sub)}</small>${activity}</span>`,[...new Set([...related,...linked,...(b===lead?unlinked:[])])],`data-review="${Boolean(decision)}" data-tone="${state}" title="${e(hint)}" aria-label="${e(hint)}" data-full="${e(b.nome)}" data-person="${e(identity(b))}"`)
   }
   const bridge = lead ? person(lead) : node('lead','lead',ui('统筹')+' · '+mode,`<strong>${ui('统筹')}</strong><small>${mode} ›</small>`,[])
   const visible=owners.length>16?owners.slice(0,15):owners
@@ -124,7 +151,7 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
   const reserve=extra.map(b=>`<span hidden data-reserve data-node="${e(idOf(b))}" data-person="${e(identity(b))}" data-full="${e(b.nome)}"></span>`).join('')
   const position=id=>owners.findIndex(b=>b.id===id)
   const groups=projectGroups([...projectRows].sort((a,b)=>position(a.owner)-position(b.owner)))
-  const clock=t=>!(t.started>0&&t.started<=now)?'—':elapsed(t).replace('分钟','分').replace('小时','时').replace(/\s/g,'')
+  const clock=t=>!(t.started>0&&t.started<=now)?'—':durata((now-t.started)/1000).replace('分钟','分').replace('小时','时').replace(/\s/g,'')
 
   // Unreviewed counts per product line (passed in from regia.js reviewState)
   const reviewCounts = view.reviewByGroup || {}
@@ -142,7 +169,7 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
     const key='project-'+projectKey
     const project=shortProject(list[0].project)
     facts.set(key,{label:project,related:list})
-    const main=list.find(t=>t.state==='working')||list.find(t=>tone([t])==='fault')||list[0]
+    const main=attention(list,now)||list.find(t=>t.state==='working')||list[0]
     const projectTone=tone(list)
     if (projectTone==='running') activeProjects++
     else if (projectTone==='fault' || projectTone==='waiting') alertProjects++
@@ -153,7 +180,7 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
     if (!groupedByOwner.has(bucketKey)) groupedByOwner.set(bucketKey, { label: ownerLabel, items: [], live: 0 })
     const bucket = groupedByOwner.get(bucketKey)
     if (projectTone==='running') bucket.live++
-    const statusText = ui(states[main.state]||'未知')
+    const statusText = attention([main],now) ? warning(main) : ui(states[main.state]||'未知')
     const timeText = main.state==='idle' ? '' : ' · '+clock(main)
     const itemBtn = `<button type="button" class="ps-item" data-node="${e(key)}" data-tone="${projectTone}" title="${e(project+' · '+statusText)}"><b>${e(project)}</b><span>${e(statusText)}${e(timeText)}</span></button>`
     bucket.items.push(itemBtn)
@@ -200,10 +227,11 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
   const renderProductCard = (pb) => {
     const isLive = pb.liveTasks.length > 0
     const hasReview = pb.reviewCount > 0
-    const statusCls = isLive ? 'is-live' : hasReview ? 'is-review' : ''
-    const statusLbl = isLive ? `运行中 · ${pb.liveTasks.length}` : hasReview ? `待审 ${pb.reviewCount}` : '空闲'
+    const issue = pb.workspaces.find(w => w.tone === 'fault')
+    const statusCls = issue ? 'is-review' : isLive ? 'is-live' : hasReview ? 'is-review' : ''
+    const statusLbl = issue ? issue.statusText : isLive ? `运行中 · ${pb.liveTasks.length}` : hasReview ? `待审 ${pb.reviewCount}` : '空闲'
     const ownerText = pb.owners.size ? [...pb.owners].slice(0, 2).join(' / ') : (lead ? lead.nome.split(/\s*·\s*/)[0] : '团队')
-    const nowText = isLive ? `正在做：<b>${e(pb.liveTasks[0])}</b>` : (hasReview ? `有 <b>${pb.reviewCount}</b> 项成果等你审` : '暂无进行中')
+    const nowText = isLive ? `正在做：<b>${e(pb.liveTasks[0])}</b>` : issue ? e(issue.project) : (hasReview ? `有 <b>${pb.reviewCount}</b> 项成果等你审` : '暂无进行中')
     const reviewBtn = hasReview ? `<button type="button" class="pl-btn is-accent" data-open-review-group="${e(pb.id)}">去审图 (${pb.reviewCount})</button>` : ''
     const subDrawer = pb.workspaces.length
       ? `<details class="pl-sub"><summary>子工作区 (${pb.workspaces.length}) ▸</summary><div class="pl-sub-list">${pb.workspaces.map(w => w.btn).join('')}</div></details>`
@@ -225,19 +253,18 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
 
   const coreBuckets = PRODUCT_LINES.map(p => productBuckets.get(p.id)).filter(pb => pb && (pb.workspaces.length || pb.reviewCount))
   const otherBucket = productBuckets.get('其他')
-  const activeProductCards = coreBuckets.filter(pb => pb.liveTasks.length > 0 || pb.reviewCount > 0)
-  const idleProductCards = coreBuckets.filter(pb => pb.liveTasks.length === 0 && pb.reviewCount === 0)
-  const idleCount = idleProductCards.reduce((n, pb) => n + pb.workspaces.length, 0) + (otherBucket?.workspaces.length || 0)
+  const activeProductCards = [...coreBuckets,otherBucket].filter(pb => pb.liveTasks.length || pb.reviewCount || pb.workspaces.some(w=>w.tone==='fault'))
+  const idleProductCards = [...coreBuckets,otherBucket].filter(pb => !activeProductCards.includes(pb) && pb.workspaces.length)
+  const idleCount = idleProductCards.reduce((n, pb) => n + pb.workspaces.length, 0)
 
-  const productOverview = !readFailed && (coreBuckets.length || otherBucket?.workspaces.length)
+  const productOverview = !readFailed && (activeProductCards.length || idleCount)
     ? `<section class="pl-section" aria-label="产品线总览">
-        <div class="pl-header"><strong>产品线一览</strong><small>${activeProductCards.length ? `${activeProductCards.length} 条活跃/待审` : '全部平稳待命'}</small></div>
-        <div class="pl-cards">${(activeProductCards.length ? activeProductCards : coreBuckets.slice(0, 3)).map(renderProductCard).join('')}</div>
-        ${(idleProductCards.length || otherBucket?.workspaces.length) ? `<details class="pl-fold">
+        <div class="pl-header"><strong>产品线一览</strong><small>${activeProductCards.length ? `${activeProductCards.length} 条活跃或待处理` : '暂无运行任务'}</small></div>
+        <div class="pl-cards">${activeProductCards.map(renderProductCard).join('')}</div>
+        ${idleCount ? `<details class="pl-fold">
           <summary><span>查看全部空闲与历史工作区 (${idleCount})</span><span>▸</span></summary>
           <div class="pl-fold-body">
             ${idleProductCards.map(renderProductCard).join('')}
-            ${otherBucket?.workspaces.length ? renderProductCard(otherBucket) : ''}
           </div>
         </details>` : ''}
       </section>`
@@ -250,20 +277,19 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
     const {label,related} = facts.get(current)
     const cleanRows = [...related]
       .filter(t => sessions.has(t.key) || t.state !== 'idle' || current.startsWith('project-'))
-      .sort((a,b)=>Number(b.state==='working')-Number(a.state==='working') || (b.started||b.updated||0)-(a.started||a.updated||0))
-      .slice(0, 10)
-    const detail = cleanRows.map(t => {
-      if(sessions.has(t.key)) {
-        const chat=t.action==='Home'?(english()?'Home':'主聊天'):taskTitle(t.action)
-        return `<div class="trace chat-trace" data-tone="${tone([t])}"><small>${english()?'Chat':'会话'} · ${e(ui(states[t.state]||'未知'))} · ${e(elapsed(t))}</small><strong>${e(chat)}</strong></div>`
-      }
-      const ownerName = lookup(t.owner)?.nome || lookup(t.groupHint)?.nome || ''
-      const projName = shortProject(t.project)
-      const statusText = ui(states[t.state]||'未知')
-      const timeText = t.state==='idle' ? '' : ' · '+elapsed(t)
-      return `<div class="trace" data-tone="${tone([t])}"><small>${e([ownerName, projName].filter(Boolean).join(' · ') || '工作区')}</small><strong>${e(t.state==='idle'?projName:taskTitle(t.action))}</strong><span>${e(statusText)}${timeText}${t.reason?' · '+e(taskReason(t.reason)):''}</span></div>`
-    }).join('') || (readFailed ? `<span class="empty-error">${ui('项目读取失败，请检查 Orca CLI 后刷新')}</span>` : ui('暂无运行中的任务'))
-    detailSection = `<section id="node-detail"><b>${e(label)}</b>${detail}</section>`
+      .sort((a,b)=>Number(!!attention([b],now))-Number(!!attention([a],now)) || Number(b.state==='working')-Number(a.state==='working') || (b.started||b.updated||0)-(a.started||a.updated||0))
+    const details = cleanRows.map(t => {
+      const chat=sessions.has(t.key)
+      const who = lookup(t.owner)?.nome || lookup(t.groupHint)?.nome
+      const source = chat ? (english()?'Chat':'会话') : shortProject(t.project || '') || (english()?'Workspace':'工作区')
+      const name = t.action==='Home' ? (english()?'Home':'主聊天') : taskTitle(t.action)
+      const time=t.state==='idle' ? '' : ' · '+ui(t.state==='working'?'已运行':'持续')+' '+ageTag(t.started,now)
+      const note=attention([t],now) && t.state==='working' ? warning(t) : taskReason(t.reason)
+      return `<div class="trace${chat?' chat-trace':''}" data-tone="${tone([t])}"><small>${e([who, source, t.executor].filter(Boolean).join(' · '))}</small><strong>${e(t.state==='idle'?source:name || source)}</strong><span>${e(ui(states[t.state]||'未知'))}${time}</span>${note?`<small class="trace-note">${e(note)}</small>`:''}</div>`
+    })
+    const detail=details.slice(0,10).join('') || (readFailed ? `<span class="empty-error">${ui('项目读取失败，请检查 Orca CLI 后刷新')}</span>` : ui('暂无运行中的任务'))
+    const more=details.length>10 ? `<details data-owner-detail="${e(current)}"><summary>${ui('其余任务')} (${details.length-10})</summary>${details.slice(10).join('')}</details>` : ''
+    detailSection = `<section id="node-detail"><b>${e(label)}</b>${detail}${more}</section>`
   }
 
   return `<div class="chart-title"><strong>${ui('组织与进程')}</strong><button id="layout-open">${lead?ui('调整布局'):ui('选择统筹')} ›</button></div>
@@ -275,9 +301,10 @@ export function organization(q, people, rows, now, view, {e,ritratto,suaDi,durat
       <div class="radar" aria-hidden="true"></div><svg class="wires" aria-hidden="true"></svg>${top}${bridge}
       ${rank?`<div class="rank owners" style="--owner-cols:${rowCount}">${rank}</div>`:''}
     </div></div>
+    ${highlights.join('')}
+    ${detailSection}
     ${projectDrawer}
-    ${productOverview}
-    ${detailSection}`
+    ${productOverview}`
 }
 
 let observer
@@ -303,6 +330,7 @@ export function wireGraph(root) {
           rank.dataset.tier=sig
           rank.classList.remove('compact','tiny','micro','short')
           rank.classList.toggle('is-compact-sub',m.compactSub)
+          rank.classList.toggle('is-narrow',m.cardWidth<76)
           rank.style.setProperty('--owner-cols',String(m.cols))
           rank.style.setProperty('--space',m.gap+'px')
           rank.style.setProperty('--owner-face',m.face+'px')

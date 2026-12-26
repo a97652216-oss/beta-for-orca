@@ -15,7 +15,6 @@ import {pendingPrompts} from './board'
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import { mailBridge } from './mail'
-import { readFile } from 'node:fs/promises'
 import { sidebar } from './sidebar'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, leggiCliAGiri, leggiFoto, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, mandaScelta, memoriaCli, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
@@ -823,13 +822,15 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   orca.panels.handle('beta.review.optin', (input: unknown) => reviewService.updateOptIn(input))
   orca.panels.handle('beta.review.sendFeedback', (input: unknown) => reviewService.sendFeedbackBundle(input))
   orca.panels.handle('beta.review.exportStandards', () => reviewService.exportAcceptanceStandards())
+  orca.panels.handle('beta.review.imageChunk', (input: unknown) => reviewService.imageChunk(input))
   orca.panels.handle('beta.review.thumb', (input: unknown) => {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const id = typeof raw.id === 'string' ? raw.id : ''
     const side = raw.side === 'after' ? 'after' : 'before'
     return reviewService.getThumbnail(id, side)
   })
-  orca.panels.handle('beta.review.export', () => reviewService.getExportMarkdown())
+  orca.panels.handle('beta.review.export', (input: unknown) => reviewService.getExportMarkdown(input))
+  orca.panels.handle('beta.version', () => reviewService.loadVersion())
   orca.panels.handle('beta.review.openFull', (input: unknown) => {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const id = typeof raw.id === 'string' && raw.id ? raw.id : undefined
@@ -848,20 +849,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
     return 0
   }
-  const readCurrentVersion = async (): Promise<string> => {
-    try {
-      const p = fileURLToPath(new URL('../orca-plugin.json', import.meta.url))
-      const raw = JSON.parse(await readFile(p, 'utf8'))
-      return typeof raw?.version === 'string' ? raw.version : ''
-    } catch {
-      return ''
-    }
-  }
   const UPDATE_REPO = 'a97652216-oss/beta-for-orca'
   const updateCmd = `orca plugin update ${pluginKey}`
   let lastLatestTag = ''
   orca.panels.handle('beta.update.check', async () => {
-    const current = await readCurrentVersion()
+    const current = await reviewService.loadVersion()
     try {
       const ac = new AbortController()
       const t = setTimeout(() => ac.abort(), 8000)

@@ -10,6 +10,7 @@ import {
   decorateReviewItems,
   computeReviewStats,
   exportDecisionsMarkdown,
+  isWithinRoot,
   parseReviewDirs,
   classifyProject,
   ReviewService,
@@ -304,6 +305,11 @@ test('review: HTTP server enforces token, Range 206/416 video streaming, crops, 
       headers: { Range: `bytes=${vidBytes.length + 10}-${vidBytes.length + 20}` }
     })
     assert.equal(r416.status, 416)
+    const media = `${origin}/media/${videoItem.id}/before?t=${token}`
+    const suffix = await fetch(media, { headers: { Range: 'bytes=-5' } })
+    assert.equal(suffix.status, 206)
+    assert.equal(await suffix.text(), vidBytes.subarray(-5).toString())
+    assert.equal((await fetch(media, { headers: { Range:'bytes=-' } })).status, 416)
 
     // 3. Default opt-in: all 3 plain scanned files stay in library (unreviewed === 0!)
     assert.equal(init.stats.unreviewed, 0)
@@ -400,9 +406,135 @@ test('review: HTTP server enforces token, Range 206/416 video streaming, crops, 
   }
 })
 
+test('review: Windows paths, UNC shares, sibling prefixes and relative traversal', () => {
+  assert.deepEqual(parseReviewDirs('~\\图 片\\审稿', 'D:\\User'), ['D:\\User\\图 片\\审稿'])
+  assert.equal(isWithinRoot('c:/images/设计/1.png', 'C:\\Images'), true)
+  assert.equal(isWithinRoot('C:\\images2\\1.png', 'C:/Images'), false)
+  assert.equal(isWithinRoot('C:\\images\\..\\other\\1.png', 'C:\\Images'), false)
+  assert.equal(isWithinRoot('D:\\Images\\1.png', 'C:\\Images'), false)
+  assert.equal(isWithinRoot('\\\\host\\Share\\A\\1.png','\\\\host\\share\\a'), true)
+  assert.equal(isWithinRoot('\\\\host\\Other\\1.png','\\\\host\\share'), false)
+  assert.equal(isWithinRoot('/tmp/set2/image.png', '/tmp/set'), false)
+  assert.equal(isWithinRoot('../img.png', '..'), false)
+})
+
+test('review: reused manifest IDs stay separate, backslash paths work and external pre-reviews are ignored', async t => {
+  const root = await mkdtemp(join(tmpdir(),'beta-ids-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const input = join(root,'deliveries')
+  const external = join(root,'external.json')
+  await writeFile(external, JSON.stringify({verdict:'FAIL',summary:'outside'}))
+  for (const title of ['第一版','第二版']) {
+    const dir = join(input,'UI-Review-'+title)
+    await mkdir(join(dir,'images'),{recursive:true})
+    await writeFile(join(dir,'images','图 1.png'),MINI_PNG)
+    await writeFile(join(dir,'items.json'),JSON.stringify({items:[{id:'card:01',title,before:'images\\图 1.png'}]}))
+    await symlink(external,join(dir,'AI_REVIEW.json'))
+  }
+  const svc = new ReviewService({storage:makeStore(),panelDir:join(rootDir,'panel'),getDirs:async()=>[input]})
+  const {items}=await svc.getState()
+  assert.equal(items.length,2)
+  assert.notEqual(items[0].id,items[1].id)
+  assert.ok(items.every(i=>!i.aiReview && i.before.name==='图 1.png'))
+  const result=await svc.saveDecision({id:items[0].id,status:'needs_work',note:'单独调整'})
+  assert.equal(result.items[1].note,'')
+  const md=await svc.getExportMarkdown({itemIds:[items[0].id]})
+  assert.ok(md.includes(items[0].title) && !md.includes(items[1].title))
+})
+
+test('review: manifest badge is independent of scans and reads changed versions', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'beta-manifest-'))
+  t.after(() => rm(dir,{recursive:true,force:true}))
+  const svc = new ReviewService({storage:makeStore(),panelDir:join(dir,'panel'),getDirs:async()=>{throw new Error('offline')}})
+  assert.equal(await svc.loadVersion(),'')
+  for (const version of ['7.8.9','7.8.10']) {
+    await writeFile(join(dir,'orca-plugin.json'), JSON.stringify({version}))
+    assert.equal(await svc.loadVersion(),version)
+  }
+  const panel = await readFile(join(rootDir,'panel','regia.js'),'utf8')
+  assert.match(panel,/request\('beta\.version'/)
+  assert.doesNotMatch(panel,/v\d+\.\d+\.\d+/)
+})
+
+test('review: coalesced scans, missing roots and bounded original IPC reads', async t => {
+  const dir=await mkdtemp(join(tmpdir(),'beta-ipc-'))
+  const file=join(dir,'side-by-side-large.png')
+  const buf=Buffer.concat([MINI_PNG,Buffer.alloc(901000,3)])
+  await writeFile(file,buf)
+  const svc=new ReviewService({storage:makeStore(),panelDir:join(rootDir,'panel'),getDirs:async()=>[dir,join(dir,'missing')]})
+  t.after(async()=>{await svc.stop();await rm(dir,{recursive:true,force:true})})
+  const states = await Promise.all(Array.from({length:5},()=>svc.getState({forceScan:true})))
+  assert.ok(states.every(s=>s.items[0].before===states[0].items[0].before))
+  const {id,versionKey}=states[0].items[0]
+  const chunks: Buffer[]=[]
+  for (let offset=0; offset<buf.length;) {
+    const c=await svc.imageChunk({id,versionKey,side:'before',offset})
+    assert.ok(c.data.length<=512*1024)
+    const b=Buffer.from(c.data,'base64')
+    chunks.push(b)
+    offset+=b.length
+  }
+  assert.deepEqual(Buffer.concat(chunks),buf)
+  await assert.rejects(svc.imageChunk({id,versionKey,offset:-1}))
+  await writeFile(file,MINI_PNG)
+  assert.equal((await svc.getState()).items[0].versionKey,versionKey)
+  await assert.rejects(svc.imageChunk({id,versionKey,offset:0}))
+  assert.notEqual((await svc.refresh()).items[0].versionKey,versionKey)
+  await assert.rejects(svc.imageChunk({id,versionKey,offset:0}))
+})
+
+test('review: simultaneous notes, crop-only HTTP export, no empty-selection fallback or stale revisions', async t => {
+  const dir=await mkdtemp(join(tmpdir(),'beta-scope-'))
+  const path=join(dir,'side-by-side-one.png')
+  await writeFile(path,MINI_PNG)
+  await writeFile(join(dir,'side-by-side-two.png'),MINI_PNG)
+  const svc=new ReviewService({storage:makeStore(),panelDir:join(rootDir,'panel'),feedbackRootDir:join(dir,'out'),
+    now:()=>1770000000000,getDirs:async()=>[dir]})
+  t.after(async()=>{await svc.stop();await rm(dir,{recursive:true,force:true})})
+  const {items}=await svc.getState()
+  const first=items.find(item=>item.before.name.includes('one'))!
+  const second=items.find(item=>item.id!==first.id)!
+  const {id,versionKey}=first
+  const payload={itemId:id,versionKey,side:'single',dataUrl:MINI_PNG_DATA_URL,pxRect:{x:3,y:4,w:11,h:22}}
+  const [a,b]=await Promise.all([
+    svc.saveAnnotationCrop({...payload,note:'左侧批注'}),
+    svc.saveAnnotationCrop({...payload,note:'右侧批注'}),
+    svc.saveDecision({id,versionKey,status:'needs_work',note:'整图意见'}),
+    svc.saveDecision({id:second.id,status:'needs_work',note:'另一个素材'})
+  ])
+  const scope={itemIds:[id],versionKey,cropId:b.crop.id}
+  assert.notEqual(a.crop.id,b.crop.id)
+  const [left,right]=await Promise.all([svc.sendFeedbackBundle({...scope,cropId:a.crop.id}),svc.sendFeedbackBundle(scope)])
+  assert.notEqual(left.feedbackPath,right.feedbackPath)
+  assert.equal(left.dispatched,false)
+  assert.match(await readFile(left.feedbackPath,'utf8'),/左侧批注/)
+  assert.doesNotMatch(left.markdown,/右侧批注|整图意见|另一个素材/)
+  assert.match(right.markdown,/共 1 项/)
+  assert.match(right.markdown,/11×22px.*右侧批注/)
+  const servers=await Promise.all([svc.ensureServer(),svc.ensureServer(),svc.ensureServer()])
+  assert.equal(new Set(servers.map(s=>s.port)).size,1)
+  const url=new URL(servers[0].url)
+  url.pathname='/api/export'
+  const r=await fetch(url,{method:'POST',body:JSON.stringify(scope)})
+  assert.equal((await r.json() as {markdown:string}).markdown,right.markdown)
+  await assert.rejects(svc.sendFeedbackBundle({itemIds:[]}))
+  await assert.rejects(svc.getExportMarkdown({...scope,itemIds:[id,second.id]}))
+  await assert.rejects(svc.getExportMarkdown({itemIds:[id],versions:{[id]:'stale'}}))
+  await writeFile(path,Buffer.concat([MINI_PNG,MINI_PNG]))
+  await assert.rejects(svc.getExportMarkdown(scope))
+  await assert.rejects(svc.saveAnnotationCrop(payload))
+  const updated=(await svc.refresh()).items.find(i=>i.id===id)!
+  assert.equal(updated.crops.length,0)
+  assert.equal(updated.note,'')
+  await assert.rejects(svc.getExportMarkdown(scope))
+  await assert.rejects(svc.saveDecision({id,versionKey,status:'take'}))
+  await assert.rejects(svc.saveBatchDecision({entries:[{id,versionKey,status:'take'}]}))
+  await assert.rejects(svc.saveAnnotationCrop(payload))
+})
+
 test('review: 1.1.1 manifest, opt-in default quiet, narrow CSS height fix, 4-tab nav & 35-workspace overview', async () => {
   const manifest = JSON.parse(await readFile(join(rootDir, 'orca-plugin.json'), 'utf8'))
-  assert.equal(manifest.version, '1.2.8')
+  assert.equal(manifest.version, '1.2.9')
   assert.equal(manifest.publisher, 'a97652216-oss')
   assert.equal(manifest.id, 'regia-beta')
   const keys = manifest.contributes.settings.map((s: any) => s.key)

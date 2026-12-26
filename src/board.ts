@@ -1,6 +1,6 @@
 // These lists share the worker frame, but never equate a finished dispatch with a closed item.
 import type { Board, Bot, ItemRow } from './protocol'
-import { safeTitle } from './matrix'
+import { agentStatus, safeTitle } from './matrix'
 import { corto, normaDomanda, senzaPercorsi, type CliGrezza } from './norma'
 
 type Raw = Record<string, any>
@@ -24,14 +24,15 @@ export function board(raw: CliGrezza, bots: Bot[], home: string): Board {
       if(name)bySession.set(chat.id,name)
     }
     for (const w of homes) for (const a of w.agents ?? []) {
-      if (!['working','permission','waiting','blocked','error','failed'].includes(a.state)) continue
+      const { state, reason } = agentStatus(a)
+      if (!['working','permission','waiting','blocked','error','failed','quota'].includes(state)) continue
       const terminale = a.address || (a.orcaSessionId ? 'orca_session_id:' + a.orcaSessionId : null)
       const sessionId=a.orcaSessionId || (typeof terminale==='string' && terminale.startsWith('orca_session_id:') ? terminale.slice(16) : '')
       const fallback=safeTitle(a.conversationName)
       result.sessions.push({
         key: JSON.stringify([b.id, w.worktreeId, terminale || a.paneKey]), owner: b.id, sender: '', senderId: '',
-        executor: safeTitle(a.agentType), project: '机器人对话', state: a.state, reason: '',
-        action: bySession.get(sessionId) || safeTitle(a.taskTitle) || (fallback!==safeTitle(b.nome) ? fallback : '') || '未提供任务标题',
+        executor: safeTitle(a.agentType), project: '机器人对话', state, reason,
+        action: safeTitle(a.taskTitle) || bySession.get(sessionId) || safeTitle(a.activity?.title) || (fallback!==safeTitle(b.nome) ? fallback : '') || '未提供任务标题',
         started: validTime(a.stateStartedAt) ? a.stateStartedAt : null, updated: a.updatedAt || 0,
         target: w.worktreeId && w.path ? { workspace: w.worktreeId, percorso: w.path, terminale, ...(server ? {server} : {}) } : null
       })

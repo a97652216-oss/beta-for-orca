@@ -1,5 +1,5 @@
 import {t as ui, english, taskTitle, taskReason} from './locale.js'
-import { organization, tone } from './organization.js'
+import { organization, tone, attention, warning, ageTag } from './organization.js'
 import { roster, threads } from './matrix.js'
 // Le viste del pannello (con le foto profilo e le icone dei bot) come funzioni pure: dal quadro
 // del worker a stringhe HTML. Niente DOM e niente `orca` qui dentro: così si provano con `orca plugin test`.
@@ -1748,11 +1748,11 @@ function entry(target, label) {
   return `<button class="route" type="button" data-k="${key}" data-apri="${key}">${label} ↗</button>`
 }
 const stamp = t => new Date(t).toLocaleString(english()?'en-US':'zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
-const states = {working:'运行中',permission:'等待授权',blocked:'受阻',waiting:'等待输入',error:'出错',failed:'失败'}
+const states = {quota:'已限额',working:'运行中',permission:'等待授权',blocked:'受阻',waiting:'等待输入',error:'出错',failed:'失败'}
 function execution(t, q, now) {
   const name = q.bot.find(b => b.id === t.owner)?.nome || ui('归属未知')
-  const elapsed = t.state !== 'working' ? '' : t.started && t.started <= now ? ' · '+ui('已运行')+' ' + durata((now-t.started)/1000) : ' · '+ui('时长未知')
-  const cls = t.state === 'working' ? 'c-lavoro' : ['failed','error'].includes(t.state) ? 'c-errore' : 'c-aspetta'
+  const elapsed = ' · '+ui(t.state === 'working' ? '已运行' : '持续')+' '+ageTag(t.started,now)
+  const cls = t.state === 'working' ? 'c-lavoro' : ['failed','error','quota','blocked'].includes(t.state) ? 'c-errore' : 'c-aspetta'
   return `<article class="record ${cls}" data-tone="${tone([t])}"><div class="phase">${e(ui(states[t.state]) || t.state)}${elapsed}</div>
     <h3>${e(taskTitle(t.action))}</h3><p>${e(name)} · ${e(t.project)}</p>
     ${t.reason ? `<p>${e(taskReason(t.reason))}</p>` : ''}${entry(t.target,t.target?.terminale?ui('打开原会话'):ui('打开工作区'))}</article>`
@@ -1791,15 +1791,16 @@ export function doing(q, now, view={}) {
     const personal=!!own || (!list.some(t=>sessions.has(t.key)) && b.sessione?.stato==='al lavoro')
     const live=personal || !!child || sub.length>0 || !!groupedLive
     const decision=(view.data||tasks(q)).pending.some(r=>r.bot===b.id)
-    const state=live?'running':tone([...list,...grouped],decision)
-    const current=child||own||groupedLive||(!live && (list.find(t=>tone([t])===state)||list[0]||grouped[0]))
-    const label=personal?(child||sub.length?ui('本人及子任务运行'):ui('本人运行中')):groupedLive&&!child&&!sub.length?(english()?'Project live':'项目运行中'):live?ui('子任务运行中'):current?ui(states[current.state]):decision?ui('需确认'):q.matrixPartial?ui('状态未知'):ui('待命')
+    const alert=attention([...list,...grouped],now)
+    const state=alert && alert.state!=='working' ? 'fault' : live?'running':tone([...list,...grouped],decision)
+    const current=child||own||groupedLive||(!live && (alert||list.find(t=>tone([t])===state)||list[0]||grouped[0]))
+    const label=personal?(child||sub.length?ui('本人及子任务运行'):ui('本人运行中')):groupedLive&&!child&&!sub.length?(english()?'Project live':'项目运行中'):live?ui('子任务运行中'):current?ui(states[current.state]):decision?ui('需确认'):q.matrixPartial||partial?ui('状态未知'):ui('空闲')
     const started=current?current.started:sub[0]?.da||(personal?b.sessione?.da:null)
     const title=useful(current?.action)?current.action:sub.find(f=>useful(f.nome))?.nome||
       (useful(current?.project)&&current.project!=='机器人对话'?current.project:'')||
       (decision&&!live?(view.data||tasks(q)).pending.find(r=>r.bot===b.id)?.title:'')||
       (live?ui('未提供任务标题'):ui('暂无运行任务'))
-    const ageOf=start=>start>0 && start<=now ? durata((now-start)/1000).replace('分钟','分').replace('小时','时').replace(/(\d)\s+(分|时|秒)/,'$1$2') : ui('时长未知')
+    const ageOf=start=>ageTag(start,now)
     const age=live||current ? ageOf(started):''
     const photo=view.display==='text'?'':ritratto({nome:b.nome,bot:true,foto:b.foto,sua:suaDi(b),emoji:b.emoji,sbx:sandbox.perBot.get(b.id)})
     const chat=mainChatDi(b)
@@ -1810,7 +1811,7 @@ export function doing(q, now, view={}) {
     const session=own||list.find(t=>sessions.has(t.key))
     const ownStatus=session?ui(states[session.state]):b.sessione?dici(b.sessione.stato):''
     const sessionStart=session?session.started:b.sessione?.da
-    const sessionInfo=ownStatus?e(ownStatus)+(sessionStart?' · '+ageOf(sessionStart):''):''
+    const sessionInfo=ownStatus?e(ownStatus)+(session && sessionStart?' · '+ageOf(sessionStart):''):''
     const personalInfo=classic?(agent||sessionInfo?`<div class="stat">${agent?rigaStat('agent',english()?'Agent':'代理',e(agent)):''}${sessionInfo?rigaStat('session',english()?'Chat':'会话',sessionInfo):''}</div>`:''):field('代理','Agent',e(agent))+field('会话','Chat',sessionInfo)
     const pending=(view.data||tasks(q)).pending.filter(r=>r.bot===b.id)
     const todo=[pending.length?pending.length+(english()?' to review':' 待确认'):'',b.item.length?b.item.length+(english()?' in progress':' 进行中'):''].filter(Boolean).join(' · ')
@@ -1828,7 +1829,7 @@ export function doing(q, now, view={}) {
     const threadRows=tasksHere.map(t=>thread(t.project||(english()?'Unknown project':'项目未知'),t.action,ui(states[t.state])||t.state,t.started,t.target,t.reason)).join('')+
       sub.map(f=>thread(english()?'Child task':'子任务',f.nome,ui('子任务运行中'),f.da,f.apri,'',english()?'Child':'子任务')).join('')
     const branchRows=grouped.map(t=>thread(t.project,t.action,ui(states[t.state]),t.started,t.target,english()?'Assignment pending':'派工待同步',english()?'Group':'项目分组')).join('')
-    const sessionsMore=list.filter(t=>sessions.has(t.key)&&t!==session).map(t=>`<div class="thread"><strong>${e(b.nome)} · ${e(t.action)}</strong>${sessionTarget(t)?entry(sessionTarget(t),e(openLabel(t.action))):`<span class="hint">${english()?'Chat unavailable':'会话暂不可用'}</span>`}<p>${e(ui(states[t.state]))}</p></div>`).join('')
+    const sessionsMore=list.filter(t=>sessions.has(t.key)&&t!==session).map(t=>`<div class="thread"><strong>${e(b.nome)} · ${e(t.action)}</strong>${sessionTarget(t)?entry(sessionTarget(t),e(openLabel(t.action))):`<span class="hint">${english()?'Chat unavailable':'会话暂不可用'}</span>`}<p>${e(ui(states[t.state]))} · ${ageOf(t.started)}</p></div>`).join('')
     const about=b.specialita?classic?`<p class="bot-cosa">${e(b.specialita)}</p>`:`<details data-owner-detail="${e(b.id)}"><summary>${english()?'Role':'角色介绍'}</summary><p>${e(b.specialita)}</p></details>`:''
     const actions=`<div class="person-links">${session?`<span>${e(b.nome)} · ${e(session.action)}</span>${sessionTarget(session)?entry(sessionTarget(session),e(openLabel(session.action))):`<span class="hint">${english()?'Chat unavailable':'会话暂不可用'}</span>`}`:''}${entryPoint}${tastiSandbox(sandbox.perBot.get(b.id),'bot:'+b.id)}</div>`
     const summary=`<strong>${e(b.nome)}</strong><p class="${live?'active-label':''}">${e(label)}${!classic&&age?` <span class="age">· ${age}</span>`:''}</p>`
@@ -1837,15 +1838,16 @@ export function doing(q, now, view={}) {
     const count=classic&&threadRows?`<p class="jobs-count">${tasksHere.length+sub.length} ${english()?'started':'已启动'} · ${running} ${ui('运行中')}</p>`:''
     const titles=classic&&live?b.item.filter(i=>i.consegne.some(d=>d.stato==='working') || children.some(t=>t.action===i.titolo)).map(i=>`<p class="item-line">◇ ${e(i.titolo)}</p>`).join(''):''
     const nowLine=classic&&age?`<div class="now-phase">${e(label)} <span class="age">· ${age}</span></div>`:''
-    return {live,order:positions.get(b.id),html:`<article class="record person-card${classic?' box classic':''}" data-tone="${state}" data-review="${decision}" data-bot="${e(b.nome)}" tabindex="-1">
-      ${classic?`<span class="tag">${english()?'Bot':'机器人'}</span>`:''}${intro}${personalInfo}
+    const issue=alert?`<p class="work-alert" data-tone="${state==='fault'?'fault':'waiting'}">${e([warning(alert),taskTitle(alert.action),taskReason(alert.reason)].filter(Boolean).join(' · '))}</p>`:''
+    return {live,issue,order:positions.get(b.id),html:`<article class="record person-card${classic?' box classic':''}" data-tone="${state}" data-review="${decision}" data-bot="${e(b.nome)}" tabindex="-1">
+      ${classic?`<span class="tag">${english()?'Bot':'机器人'}</span>`:''}${intro}${issue}${personalInfo}
       ${field('现在','Now',nowLine+'<h3>'+e(title)+'</h3>')}
       ${field('待办','Items',todo+titles)}
       ${field('已启动','Jobs',count+threadRows)}
       ${field('分组','Group',branchRows)}
       ${sessionsMore}${classic?'':about}
     </article>`}
-  }).sort((a,b)=>Number(b.live)-Number(a.live)||a.order-b.order)
+  }).sort((a,b)=>Number(!!b.issue)-Number(!!a.issue)||Number(b.live)-Number(a.live)||a.order-b.order)
   const unassigned=rows.filter(t=>!people.some(b=>b.id===(t.owner||t.groupHint)))
   const selector=[['visual','卡片','M3 4H21V20H3Z M3 10H21 M10 10V20'],['compact','简洁','M3 6H7 M10 6H21 M3 12H7 M10 12H21 M3 18H7 M10 18H21'],['text','纯文字','M3 6H21 M3 12H16 M3 18H20']]
   const toolbar=`<div class="work-title"><strong>${ui('运行中')} · ${rows.filter(t=>t.state==='working').length}</strong><div class="display-modes" role="group" aria-label="${ui('显示')}">${selector.map(([id,label,path])=>`<button type="button" data-k="display-${id}" data-display="${id}" title="${ui(label)}" aria-label="${ui(label)}" aria-pressed="${(view.display||'visual')===id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg></button>`).join('')}</div></div>`
@@ -1853,7 +1855,7 @@ export function doing(q, now, view={}) {
     <div class="records team-rows">${owners.map(b=>b.html).join('')}</div>
     ${section(ui('未匹配负责人'),unassigned.map(t=>execution(t,q,now)).join(''))}
     ${!owners.length&&!unassigned.length?'<p class="hint">' + ui('暂无已读取的进程') + '</p>':''}
-    ${section(ui('线程已收尾 · 事项待验收'),q.board?.review.map(itemCard).join(''))}
+    ${section(ui('线程已收尾 · 事项待验收'),q.board?.review?.map(itemCard).join(''))}
     ${partial?'<p class="hint">' + ui('部分事项未读取，收尾记录可能不全。') + '</p>':''}`
 }
 export function pending(q, now, view = {}) {

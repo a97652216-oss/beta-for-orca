@@ -10,6 +10,13 @@
 
 ---
 
+## v1.2.9 使用要点
+
+- **查任务**　在「总览」点机器人，展开会话和 Worker 明细。卡片显示任务名和运行时长，限额、阻塞与报错优先提示。运行中连续 15 分钟没有更新会出现提醒，仍按运行中统计。缺少开始时间时显示「时长未知」。左上角小字从 `orca-plugin.json` 读取，打开时无需等素材扫描结束。
+- **看原图**　在「待批 → 素材库」打开大屏。双击可在并排或滑块视图放大和还原，按住 `⌘` 或 `Ctrl` 滚轮缩放，普通滚轮浏览细节。框选批注按原图像素记录，拼接图按切分后的对应一侧记录。
+- **交批注**　点单个框选旁的「复制」或「导出」，只取该处批注、坐标、文件路径及可用的时间码。右上角「复制给 Agent」与「导出本条」包含当前素材的整图意见和局部批注。复制和本地导出均不发消息，剪贴板受限时提供可选中的原文。
+- **交多条**　在「返修包」中勾选待改素材，预览、复制和保存共用同一范围。取消全部勾选后禁止导出。导出前请核对本地路径和接收人。原有的单条「打回」及批注框回车会尝试自动回传给调度 Bot。
+
 ## 这个软件是干什么的？
 
 当你同时在 Orca 里让多个 AI Agent 和 Bot 并行开发产品、剪辑视频、做设计验收时，很容易遇到三个问题：
@@ -79,6 +86,7 @@
 | `B` · `F` | 收起/展开面板 · 放大/还原 |
 | `T` / `S` / `R` | 审稿台内：通过 / 跳过 / 打回 |
 | `C` | 审稿台内：框选批注 / 视频截帧框选 |
+| `+` / `-` / `0` | 图片放大、缩小、适应窗口，范围为适应尺寸的 50% 至 600% |
 | `⌘Z` / `Ctrl+Z` | 撤销上次审批或整批操作 |
 
 ---
@@ -88,7 +96,7 @@
 在 Orca 桌面版「设置 → 插件」搜索 **Beta Hub**（核对发布者 **`a97652216-oss`**），或直接使用命令行从 GitHub 安装最新版：
 
 ```sh
-orca plugin install a97652216-oss/beta-for-orca@v1.1.7
+orca plugin install a97652216-oss/beta-for-orca@v1.2.9
 ```
 
 **已安装用户如何更新**：
@@ -114,11 +122,13 @@ When multiple AI agents and bots work in parallel across repos, UI designs and v
 5. **AI pre-review hints**: automatically reads optional sibling `ai-prereview.json / AI_REVIEW.json / READY_FOR_ORCA.json` files to display inline pre-review verdicts alongside your final decision.
 6. **Optional Mac floating orb, 7 themes & local-first privacy**: includes the Apple-silicon Mac companion orb (compiled locally from source), 7 high-contrast themes (default native Orca obsidian), English & Simplified Chinese UI, a dynamic manifest version badge, and an in-app email feedback composer. Everything stays on your machine.
 
+**New in v1.2.9** — Open a Bot to inspect running tasks, elapsed time and reported limits or errors. A 15-minute silence is a reminder to check progress. Zoom the original image with Ctrl/Cmd + wheel or `+` / `-`, and press `0` to fit. Copy or export a single crop, the current item or checked items. Local export and copy do not dispatch messages. The existing single-item Reject action attempts to notify the coordinator.
+
 ### Install & Update
 
 ```sh
 # Install latest release
-orca plugin install a97652216-oss/beta-for-orca@v1.1.7
+orca plugin install a97652216-oss/beta-for-orca@v1.2.9
 
 # Update an existing GitHub install
 orca plugin update a97652216-oss.regia-beta

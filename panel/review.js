@@ -24,7 +24,7 @@ const STATUS_FILTERS = [
 ]
 
 const RECIPIENTS = [
-  ['copy_only', '仅本地落盘并复制（默认）'],
+  ['copy_only', '仅保存到本机（默认）'],
   ['bot:白老板 ·  总调度', '白老板 · 总调度'],
   ['bot:包公 · 质量验收', '包公 · 质量验收'],
   ['bot:老乔 ·  产品开发', '老乔 · 产品开发'],
@@ -145,11 +145,42 @@ export function createReviewController(transport, opts = {}) {
   let lastRenderSig = ''
   let destroyed = false
   let noticeTimer = null
-  let lastFeedbackMd = ''
+  let stageKey = ''
+  let stageObserver
+  let originals = new Map()
+  let splitRequest = ''
+  let thumbObserver
+  let thumbGeneration = 0
+  const pendingThumbs = new Map()
+  const visibleThumbs = new Map()
+  const drafts = new Map()
+  let savingNote = Promise.resolve()
+  let submitting = false
+
+  async function copyMarkdown(text, btn) {
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      const result = btn.closest('.rv-modal')?.querySelector('[data-fb-result]')
+      if (result) result.textContent = '已复制所选返修单，可粘贴给 Agent。'
+      else setNotice('已复制，可粘贴给 Agent。')
+    } catch {
+      // Sandboxed panels can deny clipboard access. Never report a false copy.
+      const bg = document.createElement('div')
+      bg.className = 'rv-modal-bg'
+      bg.innerHTML = `<div class="rv-modal" role="dialog" aria-label="手动复制">
+        <header>当前窗口限制复制，请按 ⌘C 或 Ctrl+C<button class="rv-btn">关闭</button></header>
+        <textarea class="rv-copy-fallback" readonly rows="12"></textarea></div>`
+      const area = bg.querySelector('textarea')
+      area.value = text
+      bg.onclick = e => { if (e.target === bg || e.target.closest('button')) bg.remove() }
+      document.body.append(bg)
+      area.select()
+    }
+  }
 
   function setNotice(msg, ttl = 4500, copyMd = '') {
     state.notice = msg || ''
-    if (copyMd) lastFeedbackMd = copyMd
     clearTimeout(noticeTimer)
     const el = root?.querySelector('.rv-notice')
     if (el) {
@@ -158,16 +189,14 @@ export function createReviewController(transport, opts = {}) {
         const span = document.createElement('span')
         span.textContent = state.notice
         el.append(span)
-        if (copyMd && navigator.clipboard?.writeText) {
+        if (copyMd) {
           const btn = document.createElement('button')
           btn.type = 'button'
           btn.className = 'rv-mini-btn'
           btn.style.marginLeft = '8px'
           btn.textContent = '复制 MD'
           btn.onclick = () => {
-            void navigator.clipboard.writeText(lastFeedbackMd).then(() => {
-              btn.textContent = '已复制 ✓'
-            })
+            void copyMarkdown(copyMd, btn)
           }
           el.append(btn)
         }
@@ -218,8 +247,7 @@ export function createReviewController(transport, opts = {}) {
   function renderSig() {
     const d = state.data
     const itemsSig = (d?.items || [])
-      .map((i) => `${i.id}:${i.versionKey}:${i.status}:${i.inQueue ? 1 : 0}:${i.note}:${(i.crops || []).length}`)
-      .join('|')
+      .map(i => [i.id, i.versionKey, i.title, i.group, i.status, i.inQueue, i.note, i.aiReview, (i.crops || []).map(c => c.id)])
     return JSON.stringify([
       d?.scanHash || '',
       itemsSig,
@@ -232,7 +260,6 @@ export function createReviewController(transport, opts = {}) {
       state.compareMode,
       state.splitLayout,
       state.flipShow,
-      state.zoom,
       state.stageOpen,
       state.cropMode,
       state.highlightCropId,
@@ -279,7 +306,7 @@ export function createReviewController(transport, opts = {}) {
   }
 
   function updateData(nextData, { force = false } = {}) {
-    if (!nextData) return false
+    if (!Array.isArray(nextData?.items)) return false
     if (opts.standalone && typeof nextData.theme === 'string' && nextData.theme) {
       document.documentElement.dataset.theme = nextData.theme
     }
@@ -292,10 +319,14 @@ export function createReviewController(transport, opts = {}) {
     }
     state.data = nextData
     state.freshIds = arrived
-    const validIds = new Set((nextData.items || []).map((i) => i.id))
+    const validIds = new Set(nextData.items.filter(i => prevIds.has(`${i.id}:${i.versionKey}`)).map(i => i.id))
     for (const id of [...state.checkedIds]) {
       if (!validIds.has(id)) state.checkedIds.delete(id)
     }
+    const versions = new Set(nextData.items.map(i=>`${i.id}:${i.versionKey}`))
+    for (const k of drafts.keys()) if (!versions.has(k)) drafts.delete(k)
+    for (const k of state.thumbs.keys()) if (!versions.has(k.slice(0,k.lastIndexOf(':')))) state.thumbs.delete(k)
+    for (const k of state.mediaDims.keys()) if (!validIds.has(k.slice(0,k.lastIndexOf(':')))) state.mediaDims.delete(k)
     initDefaultCollapse()
     ensureSelection()
     const sig = renderSig()
@@ -307,8 +338,45 @@ export function createReviewController(transport, opts = {}) {
   function imgSrc(item, side = 'before') {
     if (!item || item.mediaType !== 'ui') return ''
     if (transport.imageUrl) return transport.imageUrl(item.id, side)
-    const key = `${item.id}:${item.versionKey}:${side}`
-    return state.thumbs.get(key) || ''
+    return originals.get(side) || ''
+  }
+
+  function releaseImages() {
+    stageObserver?.disconnect()
+    for (const url of originals.values()) if (url) URL.revokeObjectURL(url)
+    originals = new Map()
+    resetSplit()
+  }
+
+  // Only the visible stage needs full resolution. Changing items invalidates
+  // the map, so even a late answer cannot be attached to the next image.
+  async function loadOriginal(item, side) {
+    const cache = originals
+    if (cache.has(side)) return
+    cache.set(side, '')
+    const chunks = []
+    let offset = 0
+    try {
+      while (cache === originals) {
+        const {data, size, mime} = await transport.imageChunk({id:item.id, versionKey:item.versionKey, side, offset})
+        if (cache !== originals) return
+        const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+        if (!bytes.length) throw new Error('图片读取中断')
+        chunks.push(bytes)
+        offset += bytes.length
+        if (offset < size) continue
+        const url = URL.createObjectURL(new Blob(chunks, {type:mime}))
+        cache.set(side, url)
+        for (const img of root.querySelectorAll('[data-rv-stage]')) {
+          if (img.dataset.rvStage === `${item.id}:${side}`) img.src = url
+        }
+        if (side === 'before') ensureSplitPair(item)
+        break
+      }
+    } catch {
+      cache.delete(side)
+      if (cache === originals) setNotice('原图读取失败，请刷新素材或打开大屏审图。')
+    }
   }
 
   function mediaSrc(item, side = 'before') {
@@ -339,31 +407,62 @@ export function createReviewController(transport, opts = {}) {
     }
   }
 
-  async function hydrateThumbs(items) {
+  // IPC thumbnails are loaded on demand. A result can only populate the
+  // exact item version that requested it, even after a filter or tab switch.
+  function observeThumbs() {
+    thumbObserver?.disconnect()
+    visibleThumbs.clear()
     if (!transport.getThumbnail) return
-    for (const item of items) {
-      if (item.mediaType !== 'ui') continue
-      const sides = item.after ? ['before', 'after'] : ['before']
-      for (const side of sides) {
-        const key = `${item.id}:${item.versionKey}:${side}`
-        if (state.thumbs.has(key)) continue
-        try {
-          const res = await transport.getThumbnail(item.id, side)
-          if (destroyed) return
-          if (res?.ok && typeof res.url === 'string') {
-            state.thumbs.set(key, res.url)
-            root?.querySelectorAll(`img[data-rv-thumb="${key}"]`).forEach((img) => {
-              if (img.getAttribute('src') !== res.url) img.setAttribute('src', res.url)
-            })
-            root?.querySelectorAll(`img[data-rv-stage="${item.id}:${side}"]`).forEach((img) => {
-              if (img.getAttribute('src') !== res.url) img.setAttribute('src', res.url)
-            })
-          }
-        } catch {
-          // ignore thumb read errors cleanly
-        }
+    const generation = ++thumbGeneration
+    const queue = []
+    const pump = () => {
+      if (generation !== thumbGeneration || destroyed || !root?.isConnected) return
+      while (pendingThumbs.size < 3 && queue.length) {
+        const key = queue.shift()
+        if (!visibleThumbs.has(key) || pendingThumbs.has(key) || state.thumbs.has(key)) continue
+        const [side,version,...parts] = key.split(':').reverse()
+        const id = parts.reverse().join(':')
+        const request = transport.getThumbnail(id, side).then(res => {
+          if (!root?.isConnected || !res?.ok || !res.url || !itemsList().some(i=>i.id===id && i.versionKey===version)) return
+          if (state.thumbs.size >= 48) state.thumbs.delete(state.thumbs.keys().next().value)
+          state.thumbs.set(key,res.url)
+          const target = visibleThumbs.get(key)
+          if (target) target.src = res.url
+        }).catch(()=>{}).finally(()=>{
+          pendingThumbs.delete(key)
+          resumeThumbs?.()
+        })
+        pendingThumbs.set(key,request)
       }
     }
+    resumeThumbs=pump
+    thumbObserver = new IntersectionObserver(entries => {
+      if (generation !== thumbGeneration) return
+      for (const {target, isIntersecting} of entries) {
+        const key = target.dataset.rvThumb
+        if (!isIntersecting) {
+          visibleThumbs.delete(key)
+          target.removeAttribute('src')
+        } else {
+          visibleThumbs.set(key,target)
+          const cached = state.thumbs.get(key)
+          if (cached) target.src = cached
+          else queue.push(key)
+        }
+      }
+      pump()
+    }, {rootMargin:'180px'})
+    for (const img of root.querySelectorAll('[data-rv-thumb]')) thumbObserver.observe(img)
+  }
+  let resumeThumbs
+
+  function resetSplit() {
+    splitRequest = ''
+    for (const pair of state.splitCache.values()) {
+      URL.revokeObjectURL(pair.before)
+      URL.revokeObjectURL(pair.after)
+    }
+    state.splitCache.clear()
   }
 
   function render() {
@@ -390,6 +489,20 @@ export function createReviewController(transport, opts = {}) {
     const libCount = Math.max(0, Number(stats.total ?? 0))
     const filtered = filteredItems()
     const cur = itemsList().find((x) => x.id === state.selectedId) || null
+    const key = cur ? `${cur.id}:${cur.versionKey}` : ''
+    const sameStage = key === stageKey
+    const focused = sameStage && root.querySelector('[data-rv-note]')
+    const caret = focused && focused === document.activeElement ? [focused.selectionStart,focused.selectionEnd] : null
+    const listTop = root.querySelector('.rv-list')?.scrollTop || 0
+    const scroll = sameStage ? [...root.querySelectorAll('.rv-viewport')].map(v=>[v.scrollLeft,v.scrollTop]) : []
+    if (!sameStage) {
+      stageKey = key
+      state.zoom = 1
+      state.highlightCropId = ''
+      state.cropMode = false
+      stopPulse()
+      releaseImages()
+    }
     const ruleCount = (d?.optIn?.rules?.length || 0) + (d?.autoPass?.rules?.length || 0)
 
     const groups = new Map()
@@ -410,7 +523,6 @@ export function createReviewController(transport, opts = {}) {
                   .map((it) => {
                     const meta = STATUS_META[it.status] || STATUS_META.library
                     const thumbKey = `${it.id}:${it.versionKey}:before`
-                    const thumbUrl = imgSrc(it, 'before')
                     const freshCls = state.freshIds.has(it.id) ? 'is-fresh' : ''
                     const selCls = it.id === state.selectedId ? 'is-selected' : ''
                     const checked = state.checkedIds.has(it.id)
@@ -420,9 +532,7 @@ export function createReviewController(transport, opts = {}) {
                         ? `<span class="rv-media-icon">🎬</span>`
                         : it.kind === 'audio_single'
                         ? `<span class="rv-media-icon">🎵</span>`
-                        : thumbUrl
-                        ? `<img data-rv-thumb="${esc(thumbKey)}" src="${esc(thumbUrl)}" alt="${esc(it.title)}" />`
-                        : `<span>图</span>`
+                        : `<img loading="lazy" decoding="async" data-rv-thumb="${esc(thumbKey)}" alt="${esc(it.title)}" />`
                     const subParts = [
                       it.sourceFolder || it.priority,
                       it.mediaType === 'video' ? `视频 ${fmtBytes(it.before?.size)}` : it.kind === 'audio_single' ? `音频 ${fmtBytes(it.before?.size)}` : fmtTime(it.latestMtimeMs)
@@ -546,9 +656,24 @@ export function createReviewController(transport, opts = {}) {
       </div>
     `
 
-    bindEvents(cur)
-    void hydrateThumbs(filtered.filter((x) => x.mediaType === 'ui').slice(0, 30))
-    if (cur && cur.mediaType === 'ui') void hydrateThumbs([cur])
+    root.querySelector('.rv-list').scrollTop = listTop
+    bindEvents(cur,scroll)
+    observeThumbs()
+    stageObserver?.disconnect()
+    if (cur?.mediaType === 'ui' && transport.imageChunk) {
+      stageObserver = new ResizeObserver(([entry]) => {
+        if (!entry.target.isConnected || !entry.contentRect.width || !entry.contentRect.height) return
+        stageObserver.disconnect()
+        void loadOriginal(cur,'before')
+        if (cur.after) void loadOriginal(cur,'after')
+      })
+      stageObserver.observe(root.querySelector('.rv-stage-pane'))
+    }
+    if (caret) {
+      const input = root.querySelector('[data-rv-note]')
+      input?.focus({preventScroll:true})
+      input?.setSelectionRange(...caret)
+    }
   }
 
   function renderCropOverlays(it, side) {
@@ -581,6 +706,8 @@ export function createReviewController(transport, opts = {}) {
               <b>#${c.idx}${c.timecode ? ` @ ${esc(c.timecode)}` : ''}</b>
               <small>${esc(c.note || `${c.pxRect?.w || 0}×${c.pxRect?.h || 0}`)}</small>
             </div>
+            <button type="button" class="rv-mini-btn" data-rv-copy="${esc(c.id)}" title="只复制这条批注给 Agent">复制</button>
+            <button type="button" class="rv-mini-btn" data-rv-export="${esc(c.id)}" title="仅在本机保存这条批注为 Markdown">导出</button>
             <button type="button" class="rv-crop-del" data-rv-del-crop="${esc(c.id)}" title="删除此条批注">×</button>
           </div>`
         })
@@ -687,34 +814,42 @@ export function createReviewController(transport, opts = {}) {
     if (!isSplittableSbs(it)) return
     const ratio = Math.max(0.2, Math.min(0.8, Number(state.splitRatio) || 0.5))
     const key = `${it.id}:${it.versionKey}:${ratio.toFixed(2)}`
-    if (state.splitCache.has(key)) return
+    if (state.splitCache.has(key) || splitRequest===key) return
     const src = imgSrc(it, 'before')
     if (!src) return
+    resetSplit()
+    splitRequest=key
     const img = new Image()
     img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      if (destroyed) return
+    img.onerror = () => { if (splitRequest===key) splitRequest='' }
+    img.onload = async () => {
+      if (destroyed || splitRequest!==key) return
       const w = img.naturalWidth
       const h = img.naturalHeight
-      if (!w || !h) return
+      if (w<2 || !h) { splitRequest=''; return }
       const splitX = Math.max(1, Math.min(w - 1, Math.round(w * ratio)))
-      const cL = document.createElement('canvas')
-      cL.width = splitX
-      cL.height = h
-      const cR = document.createElement('canvas')
-      cR.width = w - splitX
-      cR.height = h
+      const slice = (x,width) => new Promise((resolve,reject) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = h
+        canvas.getContext('2d').drawImage(img, x, 0, width, h, 0, 0, width, h)
+        canvas.toBlob(blob => {
+          canvas.width = canvas.height = 0
+          if (blob) resolve(blob)
+          else reject(new Error('图片尺寸过大'))
+        },'image/png')
+      })
       try {
-        cL.getContext('2d').drawImage(img, 0, 0, splitX, h, 0, 0, splitX, h)
-        cR.getContext('2d').drawImage(img, splitX, 0, w - splitX, h, 0, 0, w - splitX, h)
-        const before = cL.toDataURL('image/png')
-        const after = cR.toDataURL('image/png')
-        state.splitCache.set(key, { before, after, w: Math.min(splitX, w - splitX), h })
-        if (state.selectedId === it.id && (state.compareMode === 'sbs' || state.compareMode === 'slider' || state.compareMode === 'flip')) {
-          render()
-        }
+        const left=await slice(0,splitX)
+        if (splitRequest!==key) return
+        const right=await slice(splitX,w-splitX)
+        if (splitRequest!==key) return
+        state.splitCache.set(key, { before:URL.createObjectURL(left), after:URL.createObjectURL(right), w:Math.min(splitX,w-splitX), h })
+        render()
       } catch {
-        setNotice('此图片无法切分对比（跨域限制，请使用大屏审图模式）。')
+        if (splitRequest===key) setNotice('图片切分失败，请在大屏审图中检查原图尺寸。')
+      } finally {
+        if (splitRequest===key) splitRequest=''
       }
     }
     img.src = src
@@ -744,6 +879,7 @@ export function createReviewController(transport, opts = {}) {
       const aLabel = splitPair ? '右半 (After)' : (it.after?.label || 'After')
       const bSrc = splitPair ? splitPair.before : imgSrc(it, 'before')
       const aSrc = splitPair ? splitPair.after : (hasPair ? imgSrc(it, 'after') : '')
+      const stageImg = (side,src,label) => `<img draggable="false" crossorigin="anonymous" data-rv-stage="${esc(it.id)}:${side}" ${src ? `src="${esc(src)}"` : ''} alt="${esc(label)}" />`
       const cropCls = state.cropMode ? 'is-crop-mode' : ''
       const noCompareTip = '纯单图无对比图；请使用左右拼接图或成对图'
 
@@ -768,9 +904,9 @@ export function createReviewController(transport, opts = {}) {
             : ''
         }
         <button type="button" class="rv-btn ${state.cropMode ? 'is-primary' : ''}" data-rv-action="toggle-crop">✂ 框选批注 [C]</button>
-        <button type="button" class="rv-btn" data-rv-zoom="out">−</button>
-        <button type="button" class="rv-btn" data-rv-zoom="fit">${Math.round(state.zoom * 100)}%</button>
-        <button type="button" class="rv-btn" data-rv-zoom="in">+</button>
+        <button type="button" class="rv-btn" data-rv-zoom="out" aria-label="缩小">−</button>
+        <button type="button" class="rv-btn" data-rv-zoom="fit" title="适应窗口 [0] · 双击放大或还原 · Ctrl/⌘ + 滚轮缩放">${Math.round(state.zoom * 100)}%</button>
+        <button type="button" class="rv-btn" data-rv-zoom="in" aria-label="放大">+</button>
         <button type="button" class="rv-btn" data-rv-move="-1" title="上一条">↑</button>
         <button type="button" class="rv-btn" data-rv-move="1" title="下一条">↓</button>
         ${
@@ -785,9 +921,9 @@ export function createReviewController(transport, opts = {}) {
         contentHtml = `<div class="rv-sbs ${effectivePair ? stackCls : 'is-single'}">
           <div class="rv-frame">
             <div class="rv-frame-head"><span>${esc(bLabel)} · ${esc(it.before.name)}</span><span>${state.cropMode ? '拖拽框选局部' : ''}</span></div>
-            <div class="rv-frame-body">
+            <div class="rv-frame-body rv-viewport">
               <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="${effectivePair ? 'before' : 'single'}">
-                ${bSrc ? `<img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:before" src="${esc(bSrc)}" alt="${esc(bLabel)}" style="transform:scale(${state.zoom})" />` : `<span>加载中…</span>`}
+                ${stageImg('before',bSrc,bLabel)}
                 ${renderCropOverlays(it, effectivePair ? 'before' : 'single')}
               </div>
             </div>
@@ -796,9 +932,9 @@ export function createReviewController(transport, opts = {}) {
             effectivePair
               ? `<div class="rv-frame">
                   <div class="rv-frame-head"><span>${esc(aLabel)} · ${esc(it.after?.name || it.before.name)}</span><span>${state.cropMode ? '拖拽框选局部' : ''}</span></div>
-                  <div class="rv-frame-body">
+                  <div class="rv-frame-body rv-viewport">
                     <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="after">
-                      ${aSrc ? `<img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:after" src="${esc(aSrc)}" alt="${esc(aLabel)}" style="transform:scale(${state.zoom})" />` : `<span>加载中…</span>`}
+                      ${stageImg('after',aSrc,aLabel)}
                       ${renderCropOverlays(it, 'after')}
                     </div>
                   </div>
@@ -808,32 +944,30 @@ export function createReviewController(transport, opts = {}) {
         </div>`
       } else if (state.compareMode === 'slider') {
         if (splittable && !splitPair) ensureSplitPair(it)
-        contentHtml = `<div class="rv-slider ${cropCls}" data-rv-slider data-rv-crop-side="after" style="width:${Math.min(100, Math.round(state.zoom * 100))}%">
+        contentHtml = `<div class="rv-viewport"><div class="rv-slider ${cropCls}" data-rv-slider data-rv-crop-side="after">
           <span class="rv-slider-tag l">${esc(bLabel)}</span>
           <span class="rv-slider-tag r">${esc(aLabel)}</span>
-          <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:before" src="${esc(bSrc)}" alt="${esc(bLabel)}" />
+          ${stageImg('before',bSrc,bLabel)}
           <div class="rv-slider-after" style="clip-path:inset(0 0 0 ${state.sliderPct}%)">
-            <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:after" src="${esc(aSrc)}" alt="${esc(aLabel)}" />
+            ${stageImg('after',aSrc,aLabel)}
           </div>
           ${renderCropOverlays(it, 'after')}
           <div class="rv-slider-line" style="left:${state.sliderPct}%"><div class="rv-slider-handle">⇄</div></div>
-        </div>`
+        </div></div>`
       } else {
         if (splittable && !splitPair) ensureSplitPair(it)
         const showAfter = state.flipShow === 'after'
-        const curSrc = showAfter ? aSrc : bSrc
         const curLabel = showAfter ? aLabel : bLabel
-        const side = showAfter ? 'after' : 'before'
         contentHtml = `<div class="rv-flip" data-rv-flip title="点击画面或按 3 / 空格 切换前后">
           <div class="rv-frame-head">
             <span><span class="rv-flip-badge">${esc(curLabel)}</span> · 点击画面或按 3 / 空格 原位切换</span>
             <button type="button" class="rv-link-btn" data-rv-action="toggle-pulse">${state.flipTimer ? '停止闪烁' : '自动闪烁'}</button>
           </div>
-          <div class="rv-flip-stage">
-            <div class="rv-crop-surface ${cropCls}" data-rv-crop-side="${side}">
-              <img crossorigin="anonymous" data-rv-stage="${esc(it.id)}:${side}" src="${esc(curSrc)}" alt="${esc(curLabel)}" style="transform:scale(${state.zoom})" />
-              ${renderCropOverlays(it, side)}
-            </div>
+          <div class="rv-flip-stage rv-viewport">
+            ${['before','after'].map(side=>`<div class="rv-crop-surface ${cropCls}" data-rv-crop-side="${side}" ${state.flipShow===side?'':'hidden'}>
+              ${stageImg(side,side==='after'?aSrc:bSrc,side==='after'?aLabel:bLabel)}
+              ${renderCropOverlays(it,side)}
+            </div>`).join('')}
           </div>
         </div>`
       }
@@ -844,6 +978,8 @@ export function createReviewController(transport, opts = {}) {
         <h2>${esc(it.group)} · ${esc(it.title)}</h2>
         <span class="rv-pill ${meta.cls}">${meta.label}</span>
         <span class="rv-stage-folder">${esc(it.sourceFolder || '')}</span>
+        <button type="button" class="rv-btn" data-rv-copy="" title="复制这份素材的整体及局部批注，不发送消息">复制给 Agent</button>
+        <button type="button" class="rv-btn" data-rv-export="" title="仅在本机保存这份素材的返修单">导出本条</button>
       </div>
       ${it.aiReview ? `<div class="rv-ai-bar"><b>AI 预审 · ${esc(it.aiReview.verdict)}</b><span>${esc(it.aiReview.summary)}${it.aiReview.matchedRules?.length ? `（命中：${esc(it.aiReview.matchedRules.join('、'))}）` : ''}</span></div>` : ''}
       ${it.status === 'stale' ? `<div class="rv-stale-banner">检测到新版本已覆盖，已重置为「新版本待复审」。${it.historyNote ? ` 历史批注：${esc(it.historyNote)}` : ''}</div>` : ''}
@@ -854,7 +990,7 @@ export function createReviewController(transport, opts = {}) {
         <button type="button" class="rv-dec-btn take ${it.status === 'take' ? 'is-active' : ''}" data-rv-act="take">✓ 通过 [T]</button>
         <button type="button" class="rv-dec-btn skip ${it.status === 'skip' ? 'is-active' : ''}" data-rv-act="skip">× 跳过 [S]</button>
         <button type="button" class="rv-dec-btn needs_work ${it.status === 'needs_work' ? 'is-active' : ''}" data-rv-act="needs_work">✎ 打回 [R]</button>
-        <input class="rv-note" type="text" data-rv-note placeholder="输入批注（回车或失焦保存）…" value="${esc(it.note || '')}" />
+        <input class="rv-note" type="text" maxlength="1000" data-rv-note placeholder="输入批注（回车打回，失焦保存）…" value="${esc(drafts.get(stageKey) ?? it.note ?? '')}" />
         <label class="rv-auto-next"><input type="checkbox" data-rv-autonext ${state.autoNext ? 'checked' : ''} /> Auto-next</label>
       </div>
     `
@@ -874,6 +1010,18 @@ export function createReviewController(transport, opts = {}) {
     )
   }
 
+  // Flip already decoded layers, leaving the queue, focus and zoom intact.
+  function flipLayers() {
+    const port = root.querySelector('.rv-flip-stage')
+    if (!port) return
+    const {scrollLeft,scrollTop} = port
+    state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
+    for (const layer of port.children) layer.hidden = layer.dataset.rvCropSide !== state.flipShow
+    root.querySelector('.rv-flip-badge').textContent = port.querySelector(':scope > :not([hidden]) img').alt
+    port.scrollTo(scrollLeft,scrollTop)
+    lastRenderSig = renderSig()
+  }
+
   function togglePulse() {
     if (state.flipTimer) {
       stopPulse()
@@ -887,9 +1035,9 @@ export function createReviewController(transport, opts = {}) {
       return
     }
     state.flipTimer = setInterval(() => {
-      if (destroyed || state.compareMode !== 'flip') return stopPulse()
-      state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
-      render()
+      if (destroyed || !root?.isConnected || state.compareMode !== 'flip') return stopPulse()
+      if (document.hidden || state.cropMode || document.querySelector('.rv-modal-bg') || root.contains(document.activeElement) && document.activeElement.matches('input')) return
+      flipLayers()
     }, 900)
     render()
   }
@@ -911,9 +1059,11 @@ export function createReviewController(transport, opts = {}) {
 
   async function submitDecision(status, note, advance = false) {
     const cur = itemsList().find((x) => x.id === state.selectedId)
-    if (!cur) return
+    if (!cur || submitting) return
+    submitting = true
+    const key = stageKey
     const isReject = status === 'needs_work'
-    const shouldAdvance = (advance && state.autoNext) || isReject
+    const shouldAdvance = advance && state.autoNext
     // Compute next item BEFORE status update removes cur from unreviewed list (prevents index jump)
     const poolBefore = filteredItems()
     const curIdx = poolBefore.findIndex((x) => x.id === cur.id)
@@ -921,27 +1071,29 @@ export function createReviewController(transport, opts = {}) {
       shouldAdvance && curIdx >= 0
         ? (poolBefore[curIdx + 1]?.id || poolBefore[curIdx - 1]?.id || '')
         : ''
-    state.undoStack.push({
+    const undo = {
       kind: 'single',
       entries: [
         {
           id: cur.id,
-          status: cur.status === 'stale' || cur.status === 'auto_pass' || cur.status === 'library' ? 'pending' : cur.status,
+          status: ['take','skip','needs_work'].includes(cur.status) ? cur.status : 'pending',
           note: cur.note || '',
           versionKey: cur.versionKey
         }
       ]
-    })
+    }
     try {
+      await savingNote
       const next = await transport.saveDecision({
         id: cur.id,
         status,
         note: String(note ?? ''),
         versionKey: cur.versionKey
       })
-      if (shouldAdvance) state.selectedId = nextCandidateId
-      // If rejecting from 'all' or 'needs_work' with no next candidate, still move off the rejected item
-      if (isReject && state.selectedId === cur.id) state.selectedId = nextCandidateId || ''
+      drafts.delete(key)
+      state.undoStack.push(undo)
+      if (state.undoStack.length > 50) state.undoStack.shift()
+      if (key === stageKey && shouldAdvance && nextCandidateId) state.selectedId = nextCandidateId
       updateData(next, { force: false })
       const label = isReject ? '已打回' : status === 'take' ? '已通过' : '已保存'
       let extra = ''
@@ -949,7 +1101,7 @@ export function createReviewController(transport, opts = {}) {
       let fbOk = false
       if (isReject && transport.sendFeedback) {
         try {
-          const fb = await transport.sendFeedback({ itemIds: [cur.id], recipient: 'auto' })
+          const fb = await transport.sendFeedback({ itemIds: [cur.id], versionKey: cur.versionKey, recipient: 'auto' })
           fbMd = fb?.markdown || ''
           fbOk = Boolean(fb?.dispatched)
           if (fb?.dispatched) extra = ` · 已回传 ${fb.recipient || '白老板'} (${fb.messageId || 'OK'})`
@@ -965,8 +1117,10 @@ export function createReviewController(transport, opts = {}) {
         isReject ? 9500 : 4500,
         isReject ? fbMd : ''
       )
-    } catch {
-      setNotice('保存失败，请重试。')
+    } catch (err) {
+      setNotice(`保存失败：${err.message || '请重试。'}`)
+    } finally {
+      submitting = false
     }
   }
 
@@ -983,19 +1137,22 @@ export function createReviewController(transport, opts = {}) {
       setNotice(`已将 ${targets.length} 项设为默认通过（免审归档）。`)
       return
     }
-    state.undoStack.push({
+    const undo = {
       kind: 'batch',
       entries: targets.map((it) => ({
         id: it.id,
-        status: it.status === 'stale' || it.status === 'auto_pass' ? 'pending' : it.status,
+        status: ['take','skip','needs_work'].includes(it.status) ? it.status : 'pending',
         note: it.note || '',
         versionKey: it.versionKey
       }))
-    })
+    }
     try {
+      await savingNote
       const next = transport.saveBatch
-        ? await transport.saveBatch({ ids: targets.map((t) => t.id), status, note })
+        ? await transport.saveBatch({ entries: targets.map(t => ({id:t.id, versionKey:t.versionKey, status, note})) })
         : await transport.saveDecision({ id: targets[0].id, status, note, versionKey: targets[0].versionKey })
+      state.undoStack.push(undo)
+      if (state.undoStack.length > 50) state.undoStack.shift()
       state.checkedIds.clear()
       updateData(next, { force: true })
       setNotice(`已批量更新 ${targets.length} 项为「${STATUS_META[status]?.label || status}」（⌘Z 可整批撤销）。`)
@@ -1048,7 +1205,7 @@ export function createReviewController(transport, opts = {}) {
     bg.querySelector('[data-batch-note]')?.focus()
   }
 
-  function openCropConfirmModal({ itemId, side, normRect, pxRect, dataUrl, timecode }) {
+  function openCropConfirmModal({ itemId, versionKey, side, normRect, pxRect, dataUrl, timecode }) {
     const bg = document.createElement('div')
     bg.className = 'rv-modal-bg'
     bg.innerHTML = `<div class="rv-modal rv-modal-sm" role="dialog" aria-label="保存局部框选批注">
@@ -1071,7 +1228,7 @@ export function createReviewController(transport, opts = {}) {
       btn.disabled = true
       const note = bg.querySelector('[data-crop-note]').value.trim()
       try {
-        const res = await transport.saveCrop({ itemId, side, normRect, pxRect, dataUrl, note, timecode })
+        const res = await transport.saveCrop({ itemId, versionKey, side, normRect, pxRect, dataUrl, note, timecode })
         if (res?.state) {
           state.highlightCropId = res.crop?.id || ''
           updateData(res.state, { force: true })
@@ -1136,6 +1293,7 @@ export function createReviewController(transport, opts = {}) {
       bg.remove()
       openCropConfirmModal({
         itemId: item.id,
+        versionKey: item.versionKey,
         side,
         normRect: { x: 0, y: 0, w: 1, h: 1 },
         pxRect: { x: 0, y: 0, w: vw, h: vh },
@@ -1161,7 +1319,7 @@ export function createReviewController(transport, opts = {}) {
     surface.addEventListener('pointerdown', (e) => {
       if (!surface.classList.contains('is-crop-mode')) return
       if (e.button !== 0) return
-      imgEl = surface.querySelector('img')
+      imgEl = surface.querySelector('.rv-slider-after img') || surface.querySelector('img')
       if (!imgEl || !imgEl.naturalWidth) return
       e.preventDefault()
       e.stopPropagation()
@@ -1171,8 +1329,8 @@ export function createReviewController(transport, opts = {}) {
       startY = Math.max(imgBox.top, Math.min(imgBox.top + imgBox.height, e.clientY))
       boxEl = document.createElement('div')
       boxEl.className = 'rv-crop-draft'
-      boxEl.style.left = `${startX - surfRect.left}px`
-      boxEl.style.top = `${startY - surfRect.top}px`
+      boxEl.style.left = `${100*(startX - surfRect.left)/surfRect.width}%`
+      boxEl.style.top = `${100*(startY - surfRect.top)/surfRect.height}%`
       boxEl.style.width = '0px'
       boxEl.style.height = '0px'
       surface.append(boxEl)
@@ -1188,10 +1346,10 @@ export function createReviewController(transport, opts = {}) {
       const t = Math.min(startY, cy)
       const w = Math.abs(cx - startX)
       const h = Math.abs(cy - startY)
-      boxEl.style.left = `${l - surfRect.left}px`
-      boxEl.style.top = `${t - surfRect.top}px`
-      boxEl.style.width = `${w}px`
-      boxEl.style.height = `${h}px`
+      boxEl.style.left = `${100*(l - surfRect.left)/surfRect.width}%`
+      boxEl.style.top = `${100*(t - surfRect.top)/surfRect.height}%`
+      boxEl.style.width = `${100*w/surfRect.width}%`
+      boxEl.style.height = `${100*h/surfRect.height}%`
     })
 
     const finish = (e) => {
@@ -1209,28 +1367,33 @@ export function createReviewController(transport, opts = {}) {
       const normRect = {
         x: Math.max(0, Math.min(1, (l - imgBox.left) / imgBox.width)),
         y: Math.max(0, Math.min(1, (t - imgBox.top) / imgBox.height)),
-        w: Math.max(0.005, Math.min(1, w / imgBox.width)),
-        h: Math.max(0.005, Math.min(1, h / imgBox.height))
+        w: Math.min(1, w / imgBox.width),
+        h: Math.min(1, h / imgBox.height)
       }
+      const x = Math.min(imgBox.nw-1, Math.floor(normRect.x * imgBox.nw))
+      const y = Math.min(imgBox.nh-1, Math.floor(normRect.y * imgBox.nh))
       const pxRect = {
-        x: Math.round(normRect.x * imgBox.nw),
-        y: Math.round(normRect.y * imgBox.nh),
-        w: Math.max(4, Math.round(normRect.w * imgBox.nw)),
-        h: Math.max(4, Math.round(normRect.h * imgBox.nh))
+        x, y,
+        w: Math.min(imgBox.nw-x, Math.max(1, Math.round(normRect.w * imgBox.nw))),
+        h: Math.min(imgBox.nh-y, Math.max(1, Math.round(normRect.h * imgBox.nh)))
       }
       const canvas = document.createElement('canvas')
       canvas.width = pxRect.w
       canvas.height = pxRect.h
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(imgEl, pxRect.x, pxRect.y, pxRect.w, pxRect.h, 0, 0, pxRect.w, pxRect.h)
       let dataUrl = ''
       try {
+        canvas.getContext('2d').drawImage(imgEl, pxRect.x, pxRect.y, pxRect.w, pxRect.h, 0, 0, pxRect.w, pxRect.h)
         dataUrl = canvas.toDataURL('image/png')
       } catch {
         setNotice('无法裁剪该图（跨域限制，请点击「大屏审图」操作）。')
         return
       }
-      onCaptured({ itemId: cur.id, side, normRect, pxRect, dataUrl })
+      canvas.width = canvas.height = 0
+      if (!dataUrl.startsWith('data:image/png;base64,') || dataUrl.length>8*1024*1024) {
+        setNotice('框选图过大，请缩小框选区域后再保存。')
+        return
+      }
+      onCaptured({ itemId: cur.id, versionKey: cur.versionKey, side, normRect, pxRect, dataUrl })
     }
 
     surface.addEventListener('pointerup', finish)
@@ -1390,8 +1553,8 @@ export function createReviewController(transport, opts = {}) {
   }
 
   async function openExportModal() {
+    if (await savingNote === false) return
     const candidates = itemsList().filter((it) => it.status === 'needs_work' || (it.crops || []).length > 0)
-    const md = await transport.getExport().catch(() => '')
     const bg = document.createElement('div')
     bg.className = 'rv-modal-bg'
     bg.innerHTML = `<div class="rv-modal" role="dialog" aria-label="汇总发送与导出返修包">
@@ -1431,27 +1594,54 @@ export function createReviewController(transport, opts = {}) {
               ${RECIPIENTS.map(([v, lbl]) => `<option value="${esc(v)}">${esc(lbl)}</option>`).join('')}
             </select>
           </label>
-          <button type="button" class="rv-btn is-primary" data-fb-send>落盘并发送返修包</button>
+          <button type="button" class="rv-btn is-primary" data-fb-send>保存所选返修包</button>
           <button type="button" class="rv-btn" data-fb-standards>导出验收标准 (MD/JSON)</button>
           <button type="button" class="rv-btn" data-copy>一键复制 Markdown</button>
         </div>
         <div class="rv-fb-result" data-fb-result role="status"></div>
-        <details class="rv-fb-raw"><summary>预览返修单原文（Markdown）</summary><pre data-fb-pre>${esc(md)}</pre></details>
+        <details class="rv-fb-raw"><summary>预览返修单原文（Markdown）</summary><pre data-fb-pre></pre></details>
       </div>
     </div>`
 
     bg.onclick = (e) => {
       if (e.target === bg || e.target.closest('[data-close]')) bg.remove()
     }
-    bg.querySelector('[data-copy]').onclick = async () => {
-      const text = bg.querySelector('[data-fb-pre]').textContent || md
+    const copy = bg.querySelector('[data-copy]')
+    const send = bg.querySelector('[data-fb-send]')
+    const pre = bg.querySelector('[data-fb-pre]')
+    const result = bg.querySelector('[data-fb-result]')
+    const recipientSelect = bg.querySelector('[data-fb-recipient]')
+    recipientSelect.onchange = () => {
+      send.textContent = recipientSelect.value === 'copy_only' ? '保存所选返修包' : '保存并发送返修包'
+    }
+    let scope
+    let revision = 0
+    let busy = false
+    async function preview() {
+      const request = ++revision
+      copy.disabled = send.disabled = true
+      pre.textContent = ''
+      result.className = 'rv-fb-result'
+      const ids = [...bg.querySelectorAll('[data-fb-id]:checked')].map(el => el.dataset.fbId)
+      if (candidates.length && !ids.length) {
+        result.textContent = '请至少勾选一条返修内容。'
+        return
+      }
+      scope = candidates.length ? {itemIds:ids, versions:Object.fromEntries(candidates.map(i => [i.id,i.versionKey]))} : {}
+      result.textContent = '正在生成预览…'
       try {
-        await navigator.clipboard.writeText(text)
-        bg.querySelector('[data-fb-result]').textContent = '已复制返修单（含全部裁剪图与原文件路径）到剪贴板。'
-      } catch {
-        bg.querySelector('[data-fb-result]').textContent = '复制失败，请展开原文手动复制。'
+        const md = await transport.getExport(scope)
+        if (request !== revision) return
+        pre.textContent = md
+        copy.disabled = send.disabled = !md || busy
+        result.textContent = ids.length ? `已选 ${ids.length} 条，仅导出勾选内容。` : ''
+      } catch (err) {
+        if (request === revision) result.textContent = `生成失败：${err.message || '请刷新后重试'}`
       }
     }
+    for (const el of bg.querySelectorAll('[data-fb-id]')) el.onchange = preview
+    copy.onclick = () => copyMarkdown(pre.textContent, copy)
+    void preview()
     bg.querySelector('[data-fb-standards]')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget
       btn.disabled = true
@@ -1470,15 +1660,15 @@ export function createReviewController(transport, opts = {}) {
         btn.disabled = false
       }
     })
-    bg.querySelector('[data-fb-send]').onclick = async (ev) => {
-      const btn = ev.currentTarget
-      btn.disabled = true
-      const itemIds = [...bg.querySelectorAll('input[data-fb-id]:checked')].map((el) => el.dataset.fbId)
+    send.onclick = async () => {
+      const controls = bg.querySelectorAll('[data-fb-id], [data-copy], [data-fb-send], [data-fb-recipient]')
+      busy = true
+      for (const el of controls) el.disabled = true
       const recipient = bg.querySelector('[data-fb-recipient]').value
       const resEl = bg.querySelector('[data-fb-result]')
       resEl.textContent = '正在生成并落盘返修包…'
       try {
-        const res = await transport.sendFeedback({ itemIds: itemIds.length ? itemIds : undefined, recipient })
+        const res = await transport.sendFeedback({ ...scope, recipient })
         if (res?.markdown) bg.querySelector('[data-fb-pre]').textContent = res.markdown
         resEl.textContent = res?.message || '已完成。'
         resEl.className = `rv-fb-result ${res?.ok === false ? 'is-err' : 'is-ok'}`
@@ -1487,7 +1677,8 @@ export function createReviewController(transport, opts = {}) {
         resEl.textContent = `处理失败：${String(err?.message || err)}`
         resEl.className = 'rv-fb-result is-err'
       } finally {
-        btn.disabled = false
+        busy = false
+        for (const el of controls) el.disabled = false
       }
     }
     document.body.append(bg)
@@ -1521,7 +1712,29 @@ export function createReviewController(transport, opts = {}) {
     })
   }
 
-  function bindEvents(cur) {
+  function changeZoom(mode, event) {
+    const next = mode==='fit' ? 1 : mode==='double' ? 2 :
+      Math.max(.5, Math.min(6, Math.round(state.zoom*100*(mode==='in'?1.25:.8))/100))
+    if (state.zoom === next) return
+    const anchors = [...root.querySelectorAll('.rv-viewport')].map(port => {
+      const surface=port.querySelector(':scope > :not([hidden])')
+      const r=surface.getBoundingClientRect(), box=port.getBoundingClientRect()
+      const here=event && port.contains(event.target)
+      const x=here?event.clientX:box.left+box.width/2
+      const y=here?event.clientY:box.top+box.height/2
+      return {port,surface,x,y,u:(x-r.left)/r.width,v:(y-r.top)/r.height}
+    })
+    state.zoom=next
+    root.style.setProperty('--rv-zoom',next)
+    root.querySelector('[data-rv-zoom="fit"]').textContent=`${Math.round(next*100)}%`
+    for (const {port,surface,x,y,u,v} of anchors) {
+      const r=surface.getBoundingClientRect()
+      const zoom = port.currentCSSZoom || 1
+      port.scrollBy((r.left+u*r.width-x)/zoom,(r.top+v*r.height-y)/zoom)
+    }
+  }
+
+  function bindEvents(cur,scroll) {
     const search = root.querySelector('[data-rv-search]')
     if (search) {
       search.oninput = (e) => {
@@ -1767,16 +1980,24 @@ export function createReviewController(transport, opts = {}) {
       }
     })
 
+    root.style.setProperty('--rv-zoom',state.zoom)
     // Detect natural aspect ratio for smart auto landscape-stack / portrait-side layout
     if (cur) {
       root.querySelectorAll('img[data-rv-stage]').forEach((img) => {
         const parts = (img.dataset.rvStage || '').split(':')
         const side = parts[parts.length - 1] || 'before'
-        if (img.complete && img.naturalWidth > 0) {
+        const ready = () => {
+          if (!img.isConnected || !img.naturalWidth) return
           recordMediaDim(cur, side, img.naturalWidth, img.naturalHeight)
-        } else {
-          img.addEventListener('load', () => recordMediaDim(cur, side, img.naturalWidth, img.naturalHeight), { once: true })
+          const surface=img.closest('[data-rv-crop-side]')
+          if (!surface || (surface.hasAttribute('data-rv-slider') && side==='before')) return
+          surface.style.setProperty('--rv-ratio',img.naturalWidth/img.naturalHeight)
+          const viewport=surface.parentElement
+          const pos=scroll[[...root.querySelectorAll('.rv-viewport')].indexOf(viewport)]
+          if(pos) viewport.scrollTo(...pos)
         }
+        if (img.complete && img.naturalWidth) ready()
+        else img.addEventListener('load',ready,{once:true})
       })
       root.querySelectorAll('video[data-rv-video]').forEach((vid) => {
         const side = vid.dataset.rvVideo || 'before'
@@ -1797,15 +2018,21 @@ export function createReviewController(transport, opts = {}) {
       }
     }
 
-    root.querySelectorAll('[data-rv-zoom]').forEach((btn) => {
-      btn.onclick = () => {
-        const z = btn.dataset.rvZoom
-        if (z === 'out') state.zoom = Math.max(0.5, +(state.zoom - 0.15).toFixed(2))
-        else if (z === 'in') state.zoom = Math.min(2.5, +(state.zoom + 0.15).toFixed(2))
-        else state.zoom = 1
-        render()
-      }
+    root.querySelectorAll('[data-rv-zoom]').forEach(btn => {
+      btn.onclick = () => changeZoom(btn.dataset.rvZoom)
     })
+    for (const viewport of root.querySelectorAll('.rv-viewport')) {
+      viewport.addEventListener('wheel', ev => {
+        if (!(ev.ctrlKey || ev.metaKey) || !ev.deltaY) return
+        ev.preventDefault()
+        changeZoom(ev.deltaY<0?'in':'out', ev)
+      },{passive:false})
+      viewport.ondblclick = ev => {
+        if (!state.cropMode && !viewport.closest('.rv-flip') && !ev.target.closest('.rv-slider-line')) {
+          changeZoom(state.zoom===1?'double':'fit',ev)
+        }
+      }
+    }
 
     root.querySelectorAll('[data-rv-move]').forEach((btn) => {
       btn.onclick = () => moveSelection(Number(btn.dataset.rvMove))
@@ -1821,23 +2048,55 @@ export function createReviewController(transport, opts = {}) {
 
     const noteEl = root.querySelector('[data-rv-note]')
     if (noteEl && cur) {
+      const key = stageKey
+      noteEl.oninput = () => drafts.set(key, noteEl.value)
       noteEl.onkeydown = (e) => {
         if (e.key === 'Enter' && !e.isComposing) {
           e.preventDefault()
           void submitDecision('needs_work', noteEl.value, true)
         }
       }
-      noteEl.onchange = () => {
-        // Quietly persist note without wiping DOM / stealing focus or flashing!
-        const st = cur.status === 'pending' || cur.status === 'stale' || cur.status === 'library' ? 'needs_work' : cur.status
-        cur.note = noteEl.value
-        void transport.saveDecision({ id: cur.id, status: st, note: noteEl.value, versionKey: cur.versionKey })
-          .then((next) => {
-            if (next) state.data = next
-            setNotice('批注已自动保存。')
-          })
-          .catch(() => setNotice('批注保存失败，请重试。'))
+      const saveDraft = () => {
+        if (!drafts.has(key)) return savingNote
+        const note = drafts.get(key)
+        const status = ['take','skip','needs_work'].includes(cur.status) ? cur.status : 'needs_work'
+        savingNote = savingNote.then(async () => {
+          const next = await transport.saveDecision({id:cur.id, status, note, versionKey:cur.versionKey})
+          if (drafts.get(key) === note) drafts.delete(key)
+          updateData(next)
+          setNotice('批注已自动保存。')
+          return true
+        }).catch(() => {
+          setNotice('批注保存失败，请刷新后重试。')
+          return false
+        })
+        return savingNote
       }
+      noteEl.onblur = e => {
+        if (submitting || e.relatedTarget?.closest('[data-rv-act],[data-rv-copy],[data-rv-export]')) return
+        void saveDraft()
+      }
+      root.querySelectorAll('[data-rv-copy],[data-rv-export]').forEach(btn => {
+        btn.onclick = async e => {
+          e.stopPropagation()
+          btn.disabled = true
+          try {
+            if (await saveDraft() === false) return
+            const cropId = btn.dataset.rvCopy || btn.dataset.rvExport
+            const scope = {itemIds:[cur.id], versionKey:cur.versionKey, ...(cropId ? {cropId} : {})}
+            if (btn.hasAttribute('data-rv-copy')) {
+              await copyMarkdown(await transport.getExport(scope), btn)
+            } else {
+              const res = await transport.sendFeedback({...scope, recipient:'copy_only'})
+              setNotice(`已导出到 ${res.feedbackPath}`, 8500, res.markdown)
+            }
+          } catch (err) {
+            setNotice(`导出失败：${err.message || '请刷新后重试'}`)
+          } finally {
+            btn.disabled = false
+          }
+        }
+      })
     }
 
     const autoEl = root.querySelector('[data-rv-autonext]')
@@ -1854,8 +2113,7 @@ export function createReviewController(transport, opts = {}) {
     if (flipEl) {
       flipEl.onclick = (e) => {
         if (state.cropMode || e.target.closest('[data-rv-action="toggle-pulse"],.rv-crop-box')) return
-        state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
-        render()
+        flipLayers()
       }
     }
 
@@ -1870,7 +2128,7 @@ export function createReviewController(transport, opts = {}) {
     // Crop chip highlight & delete
     root.querySelectorAll('[data-rv-hi-crop]').forEach((el) => {
       el.onclick = (e) => {
-        if (e.target.closest('[data-rv-del-crop]')) return
+        if (e.target.closest('button')) return
         const cid = el.dataset.rvHiCrop
         state.highlightCropId = state.highlightCropId === cid ? '' : cid
         render()
@@ -1907,7 +2165,7 @@ export function createReviewController(transport, opts = {}) {
           videos.forEach((v) => {
             v.muted = state.videoMuted
           })
-          render()
+          btn.textContent = state.videoMuted ? '🔇 已静音' : '🔊 有声'
         } else if (act === 'step-back' || act === 'step-fwd') {
           const delta = act === 'step-fwd' ? 1 / 30 : -1 / 30
           videos.forEach((v) => {
@@ -1927,7 +2185,7 @@ export function createReviewController(transport, opts = {}) {
         videos.forEach((v) => {
           v.playbackRate = state.videoRate
         })
-        render()
+        for (const option of root.querySelectorAll('[data-rv-vid-rate]')) option.classList.toggle('is-active',option===btn)
       }
     })
   }
@@ -1935,6 +2193,7 @@ export function createReviewController(transport, opts = {}) {
   function handleKeydown(ev) {
     if (!root || !root.isConnected || destroyed) return
     if (ev.defaultPrevented || ev.isComposing || document.querySelector('dialog[open], .rv-modal-bg')) return
+    if (!root.querySelector('.rv-stage-pane')?.getClientRects().length) return
     const target = ev.target
     const inInput = target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable]'))
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z' && !inInput) {
@@ -1942,11 +2201,14 @@ export function createReviewController(transport, opts = {}) {
       void undoLast()
       return
     }
-    if (inInput) return
+    if (inInput || ev.ctrlKey || ev.metaKey || ev.altKey) return
     const k = ev.key.toLowerCase()
     const cur = itemsList().find((x) => x.id === state.selectedId)
     const noteEl = root.querySelector('[data-rv-note]')
-    if (k === 'c' && cur) {
+    if (cur?.mediaType==='ui' && ['+','=','-','0'].includes(k)) {
+      ev.preventDefault()
+      changeZoom(k==='0'?'fit':k==='-'?'out':'in')
+    } else if (k === 'c' && cur) {
       ev.preventDefault()
       if (cur.mediaType === 'video') {
         const vids = [...root.querySelectorAll('video[data-rv-video]')]
@@ -1976,10 +2238,8 @@ export function createReviewController(transport, opts = {}) {
       if (state.compareMode !== 'flip') {
         state.compareMode = 'flip'
         if (isSplittableSbs(cur)) ensureSplitPair(cur)
-      } else {
-        state.flipShow = state.flipShow === 'after' ? 'before' : 'after'
-      }
-      render()
+        render()
+      } else if (!state.cropMode) flipLayers()
     } else if (ev.key === 'ArrowLeft' && cur?.mediaType === 'video') {
       ev.preventDefault()
       root.querySelector('[data-rv-vid="step-back"]')?.click()
@@ -2026,10 +2286,26 @@ export function createReviewController(transport, opts = {}) {
     if (root) render()
   }
 
-  function destroy() {
-    destroyed = true
+  function unmount() {
     stopPulse()
     clearTimeout(noticeTimer)
+    thumbGeneration++
+    thumbObserver?.disconnect()
+    thumbObserver = resumeThumbs = null
+    visibleThumbs.clear()
+    state.thumbs.clear()
+    releaseImages()
+    stageKey = ''
+    if (root) {
+      delete root.dataset.rvMounted
+      root.replaceChildren()
+      root=null
+    }
+  }
+
+  function destroy() {
+    destroyed = true
+    unmount()
     document.removeEventListener('keydown', handleKeydown)
   }
 
@@ -2037,6 +2313,7 @@ export function createReviewController(transport, opts = {}) {
 
   return {
     mount,
+    unmount,
     updateData,
     render,
     setMediaFilter,

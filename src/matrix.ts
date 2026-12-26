@@ -7,7 +7,23 @@ type Raw = Record<string, any>
 const one = <T>(xs: T[]) => xs.length === 1 ? xs[0] : undefined
 const text = (v: unknown) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''
 const stamp = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 8640000000000000 ? v : 0
-const live = new Set(['working', 'blocked', 'waiting', 'permission', 'error', 'failed'])
+const live = new Set(['working', 'blocked', 'waiting', 'permission', 'error', 'failed', 'quota'])
+
+// Only current host status is evidence. A task title or a previous reply may
+// discuss limits even while the agent is working normally.
+export function agentStatus(agent: Raw) {
+  const state = text(agent.state)
+  const code = /^(?:quota|quota_exceeded|insufficient_quota|usage_limit_reached|rate_limit(?:ed|_exceeded|_error)?|429)$/i
+  const message = text(agent.programStatus?.message)
+  const limit = /(?:\b(?:usage|rate|weekly|daily|spending) limit (?:reached|exceeded|hit)|\b(?:hit|reached|exceeded) (?:your |the )?(?:usage |rate )?limit\b|\bquota (?:exceeded|exhausted)|\btoo many requests\b|\bHTTP 429\b|(?:额度|配额|限额|用量)(?:已)?(?:耗尽|用完|不足|超限|达到上限)|(?:达到|超出|触及)(?:了)?(?:使用|用量|请求)?(?:限额|上限))/i
+  if (code.test(state) || (live.has(state) && state !== 'permission' &&
+      ([agent.error?.code, agent.errorCode, agent.programStatus?.code, agent.programStatus?.status].some(v => code.test(String(v))) ||
+       limit.test(message) || (state !== 'working' && limit.test(text(agent.error?.message || agent.error)))))) {
+    return { state: 'quota', reason: '请检查用量和重置时间' }
+  }
+  const reason = state === 'permission' ? '需要在 Orca 中确认授权' : state === 'waiting' ? '代理正在等待输入' : '宿主未提供阻塞原因'
+  return { state, reason: ['permission','blocked','waiting','error','failed'].includes(state) ? safeTitle(message) || reason : '' }
+}
 
 // The CLI occasionally puts an entire dispatch brief in taskTitle.
 export function safeTitle(v: unknown): string {
@@ -94,7 +110,7 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
     const agents: Raw[] = w.agents ?? []
     const rows = agents.length || pin ? agents : [{ state: w.status }]
     for (const g of rows) {
-      const state = text(g.state)
+      const { state, reason } = agentStatus(g)
       const session = text(g.address) || text(g.orcaSessionId) || text(g.paneKey)
       const job = one(jobs.filter(j => session && j.terminal === session))
       const possible = members.flatMap(b => (raw.perBot[b.id]?.lavori?.items ?? []).filter((i: Raw) =>
@@ -109,14 +125,13 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
       const linked = member && dispatch ? one<Raw>((raw.perBot[member.id]?.item?.items ?? []).filter((i: Raw) =>
         i.links?.some((l: Raw) => l.kind === 'dispatch' && (l.latest || l.ref) === dispatch))) : undefined
       const project = repo || safeTitle(w.displayName) || safeTitle(g.conversationName) || text(g.agentType)
-      const title = [match?.i.title, g.taskTitle, linked?.title, state === 'working' ? g.programStatus?.message : '', g.conversationName]
+      const title = [match?.i.title, g.taskTitle, linked?.title, g.activity?.title, g.conversationName, state === 'working' ? g.programStatus?.message : '']
         .map(safeTitle).find(t => t && ![project, w.displayName, w.branch, String(w.branch).replace(/^refs\/heads\//, '')].includes(t))
       const workspace = text(w.worktreeId) || text(w.path)
       const key = JSON.stringify([server, home ? workspace.split(home).join('~') : workspace, taskId || g.taskId || dispatch || session || g.agentId])
       const updated = stamp(g.updatedAt) || stamp(g.stateStartedAt) || stamp(w.lastActivityAt) || stamp(match?.i.startedAt)
       const previous = tasks.get(key)
       if (previous && previous.updated >= updated) continue
-      const reason = state === 'permission' ? '需要在 Orca 中确认授权' : state === 'waiting' ? '代理正在等待输入' : '宿主未提供阻塞原因'
       // app, chat names and item ownership do not identify a sender.
       const source = job ? match?.i.source : undefined
       const by = source?.source === 'bot' ? members.find(b => b.id === source.botId) : undefined
@@ -130,7 +145,7 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
         ...(projectKey ? { projectKey } : {}),
         key, project, owner: member?.id ?? '', sender: sender || '', state, updated,
         action: title ? (home ? title.split(home).join('~') : title).slice(0, 160) : '未提供任务标题',
-        reason: ['permission','blocked','waiting'].includes(state) ? safeTitle(g.programStatus?.message) || reason : '',
+        reason,
         target: w.worktreeId && w.path ? { workspace: w.worktreeId, percorso: w.path, terminale: terminal, ...(server ? { server } : {}) } : null
       })
     }
@@ -145,7 +160,7 @@ export function matrix(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectP
  */
 export function projectCatalog(raw: CliGrezza, bots: Bot[], home: string, pins: ProjectPin[] = []): MatrixTask[] {
   const entries = new Map<string, MatrixTask>()
-  const stateRank = (s: string) => s === 'working' ? 3 : ['error', 'failed', 'blocked'].includes(s) ? 2 : ['permission', 'waiting'].includes(s) ? 1 : 0
+  const stateRank = (s: string) => ['quota','error','failed','blocked'].includes(s) ? 3 : s === 'working' ? 2 : ['permission', 'waiting'].includes(s) ? 1 : 0
   for (const w of raw.schede ?? []) {
     if (w.isArchived || w.repo === 'Bots' || (w._server && !raw.server?.some(s => s.via === w._server && s.letto && s.ok))) continue
     const server = w._server || ''
@@ -169,7 +184,7 @@ export function projectCatalog(raw: CliGrezza, bots: Bot[], home: string, pins: 
     let started: number | null = null
     let updated = stamp(w.lastActivityAt)
     for (const g of agents) {
-      const st = text(g.state)
+      const st = agentStatus(g).state
       const u = stamp(g.updatedAt) || stamp(g.stateStartedAt)
       if (u > updated) updated = u
       if (live.has(st) && stateRank(st) > stateRank(bestState)) {

@@ -1,7 +1,7 @@
 import {t as ui, errorText, initLanguage} from './locale.js'
 import {loadPortrait} from './portrait.js'
 import {installLayout,key as layoutKey,clean} from './layout.js'
-import { wireGraph } from './organization.js'
+import { wireGraph, elapsedLabel } from './organization.js'
 import { roster } from './matrix.js'
 import { createReviewController } from './review.js'
 // La colla del pannello: chiede il quadro al worker, lo ridisegna quando cambia e inoltra i clic.
@@ -28,7 +28,8 @@ const reviewCtrl = createReviewController({
   sendFeedback: (payload) => api.plugin.request('beta.review.sendFeedback', payload ?? {}),
   exportStandards: () => api.plugin.request('beta.review.exportStandards', {}),
   getThumbnail: (id, side) => api.plugin.request('beta.review.thumb', { id, side }),
-  getExport: () => api.plugin.request('beta.review.export', {}),
+  imageChunk: input => api.plugin.request('beta.review.imageChunk', input),
+  getExport: (scope) => api.plugin.request('beta.review.export', scope ?? {}),
   openFull: (id) => api.plugin.request('beta.review.openFull', id ? { id } : {}),
   moveWindow: () => api.plugin.request('beta.review.moveWindow', {})
 }, {
@@ -44,20 +45,25 @@ const reviewCtrl = createReviewController({
     }
   }
 })
+function showVersion(version) {
+  if (typeof version !== 'string' || !version.trim()) return
+  const el=$('beta-ver')
+  if (el && el.textContent !== `v${version}`) {
+    el.textContent=`v${version}`
+    el.title=`Beta Hub v${version}`
+  }
+}
+// A large or unavailable media folder must not delay the header.
+void api.plugin.request('beta.version', {}).then(showVersion).catch(()=>{})
+let reviewRevision = 0
 function applyReviewState(next) {
   if (!next || typeof next !== 'object') return
   const prevUnreviewed = reviewUnreviewedPrev
   const nextUnreviewed = Number(next.stats?.unreviewed ?? 0)
   reviewState = next
   reviewUnreviewedPrev = nextUnreviewed
-  if (typeof next.version === 'string' && next.version) {
-    const verEl = $('beta-ver')
-    const txt = `v${next.version}`
-    if (verEl && verEl.textContent !== txt) {
-      verEl.textContent = txt
-      verEl.title = `Beta Hub ${txt}`
-    }
-  }
+  reviewRevision++
+  showVersion(next.version)
   if (next.tabPageId) scelte.fullTabOpen = true
   if (prevUnreviewed !== null && nextUnreviewed > prevUnreviewed && !fermo) {
     reviewNewPulse = true
@@ -93,14 +99,16 @@ function completedTitlesFromQuadro() {
     .filter((t) => t.length >= 3)
     .slice(0, 80)
 }
-async function pollReview(forceScan = false) {
-  try {
-    const completedTitles = completedTitlesFromQuadro()
-    const next = await api.plugin.request(forceScan ? 'beta.review.refresh' : 'beta.review.state', { forceScan, completedTitles })
-    applyReviewState(next)
-  } catch {
-    // Keep UI quiet if review backend is unavailable in mock tests.
-  }
+let reviewPoll
+function pollReview(forceScan = false) {
+  if (reviewPoll || document.hidden) return reviewPoll
+  const revision = reviewRevision
+  // State reads do not echo beta.review.changed back to the same panel.
+  reviewPoll = api.plugin.request('beta.review.state', { forceScan, completedTitles: completedTitlesFromQuadro() })
+    .then(next => { if (revision === reviewRevision) applyReviewState(next) })
+    .catch(() => {})
+    .finally(() => { reviewPoll = null })
+  return reviewPoll
 }
 
 // Fermo: lo chiede il sistema («riduci movimento») oppure l'impostazione «Animations: off» del plugin, che
@@ -297,20 +305,25 @@ function disegna() {
   if (activeView === 'pending') {
     const existingHost = $('vista').querySelector('#rv-host')
     const desiredHtml = V.pending(senzaGuaste(quadro), ora, viewProps)
-    const sig = `pending:${scelte.pendCat}:${scelte.fullTabOpen}:${scelte.showReviewInSidebar}:${data.pending.map(p => p.number + p.event).join(',')}:${reviewState?.stats?.unreviewed ?? -1}`
+    const sig = 'pending:' + desiredHtml
     if (ultimo.vista !== sig || (!existingHost && desiredHtml.includes('id="rv-host"'))) {
       ultimo.vista = sig
-      $('vista').innerHTML = desiredHtml
+      const nextView = document.createElement('template')
+      nextView.innerHTML = desiredHtml
+      const replacement = nextView.content.querySelector('#rv-host')
+      if (existingHost && replacement) replacement.replaceWith(existingHost)
+      else if (existingHost) reviewCtrl.unmount()
+      $('vista').replaceChildren(nextView.content)
       vesti($('vista'))
     }
     const rvHost = $('vista').querySelector('#rv-host')
     if (rvHost) {
       reviewCtrl.setMediaFilter?.(scelte.pendCat === 'ui' || scelte.pendCat === 'video' || scelte.pendCat === 'other' ? scelte.pendCat : 'all')
       reviewCtrl.mount(rvHost)
-      if (reviewState) reviewCtrl.updateData(reviewState)
-      else void pollReview(false)
+      if (!reviewState) void pollReview(false)
     }
   } else {
+    if ($('rv-host')) reviewCtrl.unmount()
     metti($('vista'), VISTE[activeView](senzaGuaste(quadro), ora, viewProps), 'vista')
   }
   paintReviewBadge()
@@ -875,7 +888,10 @@ addEventListener('scroll', nascondiFumetto, { passive: true })
 api.plugin.on('regia.cambiato', () => void carica())
 api.plugin.on('beta.review.changed', (payload) => applyReviewState(payload))
 // «da 4 min», «tra 15 h»: si aggiornano da soli, senza nuove letture.
-setInterval(disegna, 30_000)
+setInterval(() => { if (!document.hidden) disegna() }, 30_000)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void pollReview(true)
+})
 setInterval(() => void pollReview(true), 20_000)
 void pollReview(false)
 
@@ -884,6 +900,12 @@ void pollReview(false)
 // Il conto alla rovescia della cache scende ogni secondo; a zero la riga si ridisegna («fredda»).
 // Con prefers-reduced-motion i numeri non scorrono: si aggiornano quando si ridisegna la vista.
 const orologio = () => {
+  if (document.hidden) return
+  const tick=Date.now()
+  for (const el of document.querySelectorAll('time[data-age]')) {
+    const label=elapsedLabel(Number(el.dataset.age),tick)
+    if (el.textContent!==label) el.textContent=label
+  }
   $('orol').textContent = new Date().toTimeString().slice(0, 8)
   // «aggiornato 3 s fa»: l'età dei dati scorre ogni secondo, anche tra un quadro e l'altro.
   stato(Date.now())
@@ -903,7 +925,7 @@ const GIRO = ['/', '-', '\\', '|']
 let tic = 0
 {
   setInterval(() => {
-    if (fermo) return
+    if (fermo || document.hidden) return
     const g = GIRO[++tic % 4]
     for (const el of document.querySelectorAll('.gira')) el.textContent = g
   }, 140)

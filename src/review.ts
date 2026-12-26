@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type ReadStream } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -62,6 +62,7 @@ export type ReviewCropAnnotation = {
   id: string
   idx: number
   itemId: string
+  versionKey?: string
   side: 'before' | 'after' | 'single'
   normRect: { x: number; y: number; w: number; h: number }
   pxRect: { x: number; y: number; w: number; h: number }
@@ -185,7 +186,10 @@ export function expandHomeDir(raw: string, homeDir = homedir()): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
   if (trimmed === '~') return homeDir
-  if (trimmed.startsWith('~/')) return join(homeDir, trimmed.slice(2))
+  if (/^~[\\/]/.test(trimmed)) {
+    const pathJoin = /^[a-z]:[\\/]|^\\\\/i.test(homeDir) ? win32.join : join
+    return pathJoin(homeDir, ...trimmed.slice(2).split(/[\\/]/))
+  }
   return trimmed
 }
 
@@ -200,11 +204,14 @@ export function parseReviewDirs(raw: unknown, homeDir = homedir()): string[] {
 }
 
 export function isWithinRoot(targetReal: string, rootReal: string): boolean {
-  const normalizedTarget = resolve(targetReal)
-  const normalizedRoot = resolve(rootReal)
-  if (normalizedTarget === normalizedRoot) return true
-  const prefix = normalizedRoot.endsWith(sep) ? normalizedRoot : normalizedRoot + sep
-  return normalizedTarget.startsWith(prefix)
+  if (!targetReal || !rootReal) return false
+  const windows = /^[a-z]:[\\/]|^[\\/]{2}[^\\/]/i
+  const win = windows.test(rootReal)
+  if (win !== windows.test(targetReal)) return false
+  const path = win ? win32 : { isAbsolute, relative, sep }
+  if (!path.isAbsolute(rootReal) || !path.isAbsolute(targetReal)) return false
+  const rel = path.relative(rootReal, targetReal)
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
 }
 
 function shouldSkipDir(name: string): boolean {
@@ -308,7 +315,7 @@ export async function validateSafeMediaPath(
   } catch {
     return { ok: false, reason: 'missing' }
   }
-  if (!stat.isFile()) return { ok: false, reason: 'invalid' }
+  if (!stat.isFile() || extname(real).toLowerCase() !== ext) return { ok: false, reason: 'invalid' }
   if (!allowedRealRoots.some((root) => isWithinRoot(real, root))) {
     return { ok: false, reason: 'outside' }
   }
@@ -332,7 +339,7 @@ async function resolveAllowedRoots(rawRoots: string[]): Promise<string[]> {
   for (const r of rawRoots) {
     if (!r || r.includes('\0')) continue
     const expanded = expandHomeDir(r)
-    if (!expanded) continue
+    if (!expanded || !isAbsolute(expanded)) continue
     try {
       const rp = await realpath(expanded)
       const st = await lstat(rp)
@@ -469,6 +476,8 @@ export async function scanReviewDirectories(
         skippedOutside.push(manifestPath)
         continue
       }
+      const manifestStat = await lstat(realManifest)
+      if (!manifestStat.isFile() || manifestStat.size > 2 * 1024 * 1024) continue
       const raw = JSON.parse(await readFile(realManifest, 'utf8'))
       const entries = Array.isArray(raw?.items) ? raw.items : []
       const baseDir = dirname(realManifest)
@@ -480,6 +489,7 @@ export async function scanReviewDirectories(
         if (!beforeName) continue
 
         const resolveCandidate = async (relName: string) => {
+          if (!isAbsolute(relName)) relName = relName.replace(/[\\/]/g, sep)
           const direct = resolve(baseDir, relName)
           const r1 = await validateSafeImagePath(direct, realRoots, maxBytes)
           if (r1.ok || r1.reason === 'outside' || r1.reason === 'oversize') return r1
@@ -697,7 +707,10 @@ export async function scanReviewDirectories(
     if (preReviewCache.has(dir)) return preReviewCache.get(dir) ?? null
     for (const fname of ['ai-prereview.json', 'AI_REVIEW.json', 'READY_FOR_ORCA.json']) {
       try {
-        const fp = join(dir, fname)
+        const fp = await realpath(join(dir, fname))
+        if (!realRoots.some(root => isWithinRoot(fp,root))) continue
+        const stat = await lstat(fp)
+        if (!stat.isFile() || stat.size > 1024 * 1024) continue
         const raw = JSON.parse(await readFile(fp, 'utf8'))
         if (!raw || typeof raw !== 'object') continue
         const verdict = String(raw.verdict || raw.result || raw.status || '').trim()
@@ -721,13 +734,23 @@ export async function scanReviewDirectories(
     preReviewCache.set(dir, null)
     return null
   }
-  for (const it of items) {
+  // Several deliveries can reuse the same manifest-local ID. Never let one
+  // item's image, note or decision resolve to a different delivery.
+  const counts = new Map<string, number>()
+  for (const item of items) counts.set(item.id, (counts.get(item.id) ?? 0) + 1)
+  const unique = new Map<string, ReviewItem>()
+  for (const item of items) {
+    if (item.source === 'manifest' && counts.get(item.id)! > 1) {
+      item.id = makeItemId('delivery', JSON.stringify([item.dir, item.id, item.before.path, item.after?.path]))
+    }
+    unique.set(item.id, item)
+  }
+  const capped = [...unique.values()].sort((a, b) => b.latestMtimeMs - a.latestMtimeMs || a.title.localeCompare(b.title)).slice(0, maxItems)
+  for (const it of capped) {
     const pre = await loadDirAiPrereview(it.dir)
     if (pre) it.aiReview = pre
   }
 
-  items.sort((a, b) => b.latestMtimeMs - a.latestMtimeMs || a.title.localeCompare(b.title))
-  const capped = items.slice(0, maxItems)
   const scanHash = sha1Short(capped.map((i) => `${i.id}:${i.versionKey}`).join('|'))
 
   return { roots: realRoots, items: capped, skippedOversize, skippedOutside, scanHash, scannedAt: Date.now() }
@@ -832,10 +855,12 @@ export function decorateReviewItems(
       inQueue,
       ...(inQueue && qInfo.reason ? { queueReason: qInfo.reason } : {}),
       ...(archiveReason ? { archiveReason } : {}),
-      note: status === 'stale' ? '' : (dec?.note ?? ''),
+      note: dec?.versionKey === item.versionKey ? dec.note : '',
       historyNote: status === 'stale' ? (dec?.note ?? dec?.prevNote ?? '') : (dec?.prevNote ?? ''),
-      updatedAt: dec?.updatedAt ?? (status === 'auto_pass' ? (rule?.createdAt ?? item.latestMtimeMs) : null),
-      crops: crops[item.id] ?? [],
+      updatedAt: dec?.versionKey === item.versionKey ? dec.updatedAt : (status === 'auto_pass' ? (rule?.createdAt ?? item.latestMtimeMs) : null),
+      crops: (crops[item.id] ?? [])
+        .filter(c => c.versionKey ? c.versionKey === item.versionKey : dec?.versionKey === item.versionKey)
+        .map((c, i) => ({ ...c, idx: i + 1 })),
       ...(rule && status === 'auto_pass' ? { autoPassRule: rule.label || `${rule.matchType}:${rule.value}` } : {})
     }
   })
@@ -955,7 +980,8 @@ const STATUS_LABEL: Record<ReviewEffectiveStatus, string> = {
 }
 
 export function exportDecisionsMarkdown(items: ReviewItemView[], now = Date.now(), onlyIds?: string[]): string {
-  const stats = computeReviewStats(items)
+  const scope = onlyIds === undefined ? items : items.filter(item => onlyIds.includes(item.id))
+  const stats = computeReviewStats(scope)
   const dt = new Date(now).toISOString().replace('T', ' ').slice(0, 19)
   const lines: string[] = [
     '# UI / 视频动态审稿返修单',
@@ -965,10 +991,10 @@ export function exportDecisionsMarkdown(items: ReviewItemView[], now = Date.now(
     ''
   ]
 
-  let list = onlyIds?.length
-    ? items.filter((i) => onlyIds.includes(i.id))
+  let list = onlyIds !== undefined
+    ? scope
     : items.filter((i) => i.status === 'needs_work' || i.crops.length > 0 || i.status === 'stale' || i.status === 'take' || i.status === 'skip')
-  if (!list.length) list = items.filter((i) => i.status !== 'auto_pass')
+  if (onlyIds === undefined && !list.length) list = items.filter((i) => i.status !== 'auto_pass')
 
   if (!list.length) {
     lines.push('_当前无待修改或已批注条目。_')
@@ -1165,7 +1191,11 @@ export function standaloneReviewHtml(token: string, theme = 'orca'): string {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(body ?? {})
-    }).then(r => r.json())
+    }).then(async r => {
+      const data = await r.json()
+      if (!r.ok) throw new Error(data.error || '操作失败，请刷新后重试')
+      return data
+    })
     const transport = {
       mode: 'http',
       token: TOKEN,
@@ -1179,7 +1209,8 @@ export function standaloneReviewHtml(token: string, theme = 'orca'): string {
       updateOptIn: (payload) => post('/api/optin', payload).then(d => d.state ?? d),
       sendFeedback: (payload) => post('/api/send-feedback', payload),
       exportStandards: () => post('/api/export-standards', {}),
-      getExport: () => fetch('/api/export?t=' + encodeURIComponent(TOKEN), { headers }).then(r => r.text()),
+      getExport: (scope) => post('/api/export', scope).then(d => d.markdown),
+      getThumbnail: (id, side) => Promise.resolve({ ok: true, url: '/thumb/' + encodeURIComponent(id) + '/' + side + '?t=' + encodeURIComponent(TOKEN) }),
       setTheme: (id) => post('/api/theme', { theme: id }),
       imageUrl: (itemId, side) => '/img/' + encodeURIComponent(itemId) + '/' + encodeURIComponent(side) + '?t=' + encodeURIComponent(TOKEN),
       mediaUrl: (itemId, side) => '/media/' + encodeURIComponent(itemId) + '/' + encodeURIComponent(side) + '?t=' + encodeURIComponent(TOKEN),
@@ -1195,6 +1226,11 @@ export function standaloneReviewHtml(token: string, theme = 'orca'): string {
 
 export class ReviewService {
   private lastScan: ReviewScanResult = { roots: [], items: [], skippedOversize: [], skippedOutside: [], scanHash: '', scannedAt: 0 }
+  // Settings may contain ~, missing folders or symlinks. They cannot be
+  // compared to the resolved, readable roots returned by the scanner.
+  private scannedDirs = ''
+  private scanning?: { key: string; promise: Promise<ReviewScanResult> }
+  private starting?: Promise<{ url: string; port: number }>
   private decisions: ReviewDecisionMap | null = null
   private crops: ReviewCropMap | null = null
   private autoPass: AutoPassConfig | null = null
@@ -1217,7 +1253,7 @@ export class ReviewService {
     return this.deps.feedbackRootDir || join(homedir(), 'Downloads', '交付', 'UI-反馈包')
   }
 
-  private async loadVersion(): Promise<string> {
+  async loadVersion(): Promise<string> {
     try {
       const manifestPath = resolve(this.deps.panelDir, '..', 'orca-plugin.json')
       const raw = JSON.parse(await readFile(manifestPath, 'utf8'))
@@ -1278,13 +1314,25 @@ export class ReviewService {
   }
 
   private async persistDecisions(next: ReviewDecisionMap): Promise<void> {
-    this.decisions = next
+    // Before a verdict changes versions, tie pre-1.2.9 crops to the previous
+    // one. Otherwise saving a new verdict can resurrect obsolete annotations.
+    const previous = await this.loadDecisions()
+    const crops = await this.loadCrops()
+    let migrated: ReviewCropMap | undefined
+    for (const id of Object.keys(previous)) {
+      const versionKey = previous[id].versionKey
+      if (next[id]?.versionKey === versionKey || !crops[id]?.some(c => !c.versionKey)) continue
+      migrated ??= { ...crops }
+      migrated[id] = crops[id].map(c => c.versionKey ? c : { ...c, versionKey })
+    }
+    if (migrated) await this.persistCrops(migrated)
     await this.deps.storage.set(REVIEW_DECISIONS_STORAGE_KEY, next)
+    this.decisions = next
   }
 
   private async persistCrops(next: ReviewCropMap): Promise<void> {
-    this.crops = next
     await this.deps.storage.set(REVIEW_CROPS_STORAGE_KEY, next)
+    this.crops = next
   }
 
   private async persistAutoPass(next: AutoPassConfig): Promise<void> {
@@ -1304,8 +1352,24 @@ export class ReviewService {
   async getState(opts: { forceScan?: boolean; completedTitles?: string[] } = {}): Promise<ReviewStatePayload> {
     if (Array.isArray(opts.completedTitles)) this.setCompletedHints(opts.completedTitles)
     const dirs = await this.deps.getDirs()
-    if (opts.forceScan || !this.lastScan.scannedAt || dirs.join('\n') !== this.lastScan.roots.join('\n')) {
-      this.lastScan = await scanReviewDirectories(dirs)
+    const key = JSON.stringify(dirs)
+    if (opts.forceScan || key !== this.scannedDirs || this.scanning) {
+      let scan = this.scanning
+      if (!scan || scan.key !== key) {
+        scan = { key, promise: scanReviewDirectories(dirs) }
+        this.scanning = scan
+      }
+      try {
+        const result = await scan.promise
+        if (this.scanning === scan) {
+          this.lastScan = result
+          this.scannedDirs = key
+        } else if (this.scannedDirs !== key || this.scanning) {
+          return this.getState()
+        }
+      } finally {
+        if (this.scanning === scan) this.scanning = undefined
+      }
     }
     const [decisions, crops, autoPass, optIn, theme, version] = await Promise.all([
       this.loadDecisions(),
@@ -1341,12 +1405,26 @@ export class ReviewService {
     return state
   }
 
-  async saveDecision(input: unknown): Promise<ReviewStatePayload> {
+  // The sidebar and full-screen reviewer share the same read/modify/write maps.
+  private writes: Promise<void> = Promise.resolve()
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(work)
+    this.writes = result.then(() => {}, () => {})
+    return result
+  }
+
+  saveDecision(input: unknown) { return this.enqueue(() => this.writeDecision(input)) }
+  saveBatchDecision(input: unknown) { return this.enqueue(() => this.writeBatchDecision(input)) }
+  saveAnnotationCrop(input: unknown) { return this.enqueue(() => this.writeAnnotationCrop(input)) }
+  deleteAnnotationCrop(input: unknown) { return this.enqueue(() => this.removeAnnotationCrop(input)) }
+
+  private async writeDecision(input: unknown): Promise<ReviewStatePayload> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const id = typeof raw.id === 'string' ? raw.id : ''
     if (!id) throw new Error('Missing review item id')
     const item = this.lastScan.items.find((x) => x.id === id)
     if (!item) throw new Error('Unknown review item id')
+    if (raw.versionKey && raw.versionKey !== item.versionKey) throw new Error('素材已更新，请刷新后重选')
 
     const decisions = { ...(await this.loadDecisions()) }
     const status = raw.status
@@ -1369,7 +1447,7 @@ export class ReviewService {
     return state
   }
 
-  async saveBatchDecision(input: unknown): Promise<ReviewStatePayload> {
+  private async writeBatchDecision(input: unknown): Promise<ReviewStatePayload> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const decisions = { ...(await this.loadDecisions()) }
 
@@ -1379,7 +1457,7 @@ export class ReviewService {
         const row = e as Record<string, unknown>
         const id = typeof row.id === 'string' ? row.id : ''
         const item = this.lastScan.items.find((x) => x.id === id)
-        if (!item) continue
+        if (!item || (row.versionKey && row.versionKey !== item.versionKey)) throw new Error('素材已更新，请刷新后重选')
         if (row.status === 'pending') delete decisions[id]
         else if (row.status === 'take' || row.status === 'needs_work' || row.status === 'skip') {
           decisions[id] = {
@@ -1410,11 +1488,13 @@ export class ReviewService {
     return state
   }
 
-  async saveAnnotationCrop(input: unknown): Promise<{ ok: true; crop: ReviewCropAnnotation; state: ReviewStatePayload }> {
+  private async writeAnnotationCrop(input: unknown): Promise<{ ok: true; crop: ReviewCropAnnotation; state: ReviewStatePayload }> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const itemId = typeof raw.itemId === 'string' ? raw.itemId : ''
     const item = this.lastScan.items.find((x) => x.id === itemId)
     if (!item) throw new Error('Unknown review item id')
+    if (raw.versionKey && raw.versionKey !== item.versionKey) throw new Error('素材已更新，请重新框选')
+    await this.checkFiles(item)
     const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl : ''
     if (!dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG crop data')
     const buf = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64')
@@ -1426,10 +1506,10 @@ export class ReviewService {
     const allCrops = { ...(await this.loadCrops()) }
     const existing = [...(allCrops[itemId] ?? [])]
     const idx = existing.length + 1
-    const cropId = `crop-${sha1Short(`${itemId}:${this.now()}:${idx}`)}`
+    const cropId = `crop-${randomBytes(6).toString('hex')}`
     const safeFile = `${cropId}.png`
     const cropPath = join(cropsDir, safeFile)
-    await writeFile(cropPath, buf)
+    await writeFile(cropPath, buf, { flag: 'wx' })
 
     const norm = (raw.normRect && typeof raw.normRect === 'object' ? raw.normRect : {}) as Record<string, unknown>
     const px = (raw.pxRect && typeof raw.pxRect === 'object' ? raw.pxRect : {}) as Record<string, unknown>
@@ -1437,6 +1517,7 @@ export class ReviewService {
       id: cropId,
       idx,
       itemId,
+      versionKey: item.versionKey,
       side: raw.side === 'after' ? 'after' : raw.side === 'single' ? 'single' : 'before',
       normRect: { x: Number(norm.x) || 0, y: Number(norm.y) || 0, w: Number(norm.w) || 0, h: Number(norm.h) || 0 },
       pxRect: { x: Math.round(Number(px.x) || 0), y: Math.round(Number(px.y) || 0), w: Math.round(Number(px.w) || 0), h: Math.round(Number(px.h) || 0) },
@@ -1452,10 +1533,10 @@ export class ReviewService {
     // Automatically mark item needs_work when Boss draws a pinpoint critique
     const decisions = { ...(await this.loadDecisions()) }
     const curDec = decisions[itemId]
-    if (!curDec || curDec.status !== 'needs_work') {
+    if (!curDec || curDec.status !== 'needs_work' || curDec.versionKey !== item.versionKey) {
       decisions[itemId] = {
         status: 'needs_work',
-        note: curDec?.note || crop.note || `已标出 ${existing.length} 处局部修改`,
+        note: curDec?.versionKey === item.versionKey ? curDec.note : '',
         updatedAt: this.now(),
         versionKey: item.versionKey
       }
@@ -1467,7 +1548,7 @@ export class ReviewService {
     return { ok: true, crop, state }
   }
 
-  async deleteAnnotationCrop(input: unknown): Promise<{ ok: true; state: ReviewStatePayload }> {
+  private async removeAnnotationCrop(input: unknown): Promise<{ ok: true; state: ReviewStatePayload }> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
     const itemId = typeof raw.itemId === 'string' ? raw.itemId : ''
     const cropId = typeof raw.cropId === 'string' ? raw.cropId : ''
@@ -1569,16 +1650,14 @@ export class ReviewService {
 
   async sendFeedbackBundle(input: unknown): Promise<{ ok: boolean; dispatched: boolean; recipient?: string; messageId?: string; feedbackPath: string; markdown: string; message: string }> {
     const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
-    const itemIds = Array.isArray(raw.itemIds) ? raw.itemIds.filter((x): x is string => typeof x === 'string') : undefined
     const rawRecipient = typeof raw.recipient === 'string' ? raw.recipient.trim() : 'copy_only'
-    const state = await this.getState({ forceScan: false })
+    const markdown = await this.getExportMarkdown(raw)
     const recipient = rawRecipient === 'auto' ? 'bot:60a8e444-992f-43ac-96e5-0d496b60560f' : rawRecipient
     const recipientLabel = recipient === 'bot:60a8e444-992f-43ac-96e5-0d496b60560f' ? 'bot:白老板 ·  总调度' : recipient
-    const markdown = exportDecisionsMarkdown(state.items, this.now(), itemIds)
 
     const stamp = new Date(this.now()).toISOString().replace(/[-:T]/g, '').slice(0, 14)
-    const bundleDir = join(this.feedbackRoot(), stamp)
-    await mkdir(bundleDir, { recursive: true })
+    await mkdir(this.feedbackRoot(), { recursive: true })
+    const bundleDir = await mkdtemp(join(this.feedbackRoot(), stamp + '-'))
     const feedbackPath = join(bundleDir, 'FEEDBACK.md')
     await writeFile(feedbackPath, markdown, 'utf8')
 
@@ -1626,9 +1705,34 @@ export class ReviewService {
     }
   }
 
-  async getExportMarkdown(): Promise<string> {
-    const state = await this.getState({ forceScan: false })
-    return exportDecisionsMarkdown(state.items, this.now())
+  private async checkFiles(item: ReviewItem): Promise<void> {
+    for (const ref of [item.before, item.after]) {
+      if (!ref) continue
+      const checked = await validateSafeMediaPath(ref.path, this.lastScan.roots, {allowVideo:true,allowAudio:true})
+      if (!checked.ok || checked.realPath !== ref.path || checked.size !== ref.size || checked.mtimeMs !== ref.mtimeMs) {
+        throw new Error('素材已更新，请刷新后重选')
+      }
+    }
+  }
+
+  async getExportMarkdown(input: unknown = {}): Promise<string> {
+    await this.writes
+    const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {}
+    const { items } = await this.getState()
+    if (raw.itemIds === undefined && raw.cropId === undefined) return exportDecisionsMarkdown(items, this.now())
+    const ids = Array.isArray(raw.itemIds) ? new Set(raw.itemIds) : new Set()
+    const selected = items.filter(item => ids.has(item.id))
+    if (!ids.size || selected.length !== ids.size) throw new Error('请选择有效素材，已失效的条目请刷新后重选')
+    if (raw.versionKey && selected.some(item => item.versionKey !== raw.versionKey)) throw new Error('素材已更新，请刷新后重选')
+    if (raw.versions && selected.some(item => (raw.versions as Record<string, unknown>)[item.id] !== item.versionKey)) throw new Error('素材已更新，请刷新后重选')
+    for (const item of selected) await this.checkFiles(item)
+    if (raw.cropId !== undefined) {
+      const item = selected[0]
+      const crop = item.crops.find(c => c.id === raw.cropId)
+      if (!crop || selected.length !== 1) throw new Error('批注已失效，请刷新后重选')
+      return exportDecisionsMarkdown([{ ...item, note: '', historyNote: '', crops: [crop] }], this.now(), [item.id])
+    }
+    return exportDecisionsMarkdown(selected, this.now(), selected.map(i => i.id))
   }
 
   async exportAcceptanceStandards(): Promise<{ ok: true; mdPath: string; jsonPath: string; markdown: string; json: string; sampleCount: number }> {
@@ -1643,6 +1747,30 @@ export class ReviewService {
     return { ok: true, mdPath, jsonPath, markdown: result.markdown, json: result.json, sampleCount: result.sampleCount }
   }
 
+  // The HTML panel can only exchange bounded JSON messages with the worker.
+  // Read the selected original in chunks, never a client-supplied path.
+  async imageChunk(input: unknown) {
+    const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {}
+    const item = this.lastScan.items.find(i => i.id === raw.id)
+    const offset = raw.offset
+    if (!item || item.mediaType !== 'ui' || item.versionKey !== raw.versionKey) throw new Error('请刷新后重选素材')
+    const ref = raw.side === 'after' ? item.after : item.before
+    if (!ref || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset >= ref.size) throw new Error('无效的图片范围')
+    const check = await validateSafeImagePath(ref.path, this.lastScan.roots)
+    if (!check.ok) throw new Error('图片已不可用')
+    const file = await open(check.realPath, 'r')
+    try {
+      const stat = await file.stat()
+      if (!stat.isFile() || stat.size !== ref.size || stat.mtimeMs !== ref.mtimeMs) throw new Error('图片已更新，请刷新')
+      const buf = Buffer.alloc(Math.min(384 * 1024, stat.size - offset))
+      const { bytesRead } = await file.read(buf, 0, buf.length, offset)
+      if (!bytesRead) throw new Error('读取中断，请刷新')
+      return { data: buf.subarray(0, bytesRead).toString('base64'), size: stat.size, mime: mimeForExt(check.ext) }
+    } finally {
+      await file.close()
+    }
+  }
+
   async getThumbnail(itemId: string, side: 'before' | 'after' = 'before'): Promise<{ ok: true; url: string } | { ok: false; reason: string }> {
     if (!this.lastScan.scannedAt) await this.getState({ forceScan: true })
     const item = this.lastScan.items.find((x) => x.id === itemId)
@@ -1652,21 +1780,17 @@ export class ReviewService {
     const check = await validateSafeImagePath(ref.path, this.lastScan.roots)
     if (!check.ok) return { ok: false, reason: check.reason }
 
-    const cacheKey = `thumb160:${check.realPath}:${check.mtimeMs}:${check.size}`
+    const cacheKey = `thumb160:${itemId}:${side}:${check.realPath}:${check.mtimeMs}:${check.size}`
     const cached = this.thumbs.get(cacheKey)
     if (cached) return { ok: true, url: cached }
 
     // Generate compact <= 160px JPEG thumbnail on macOS so Orca IPC never drops 2.6MB+ full PNGs
     if (process.platform === 'darwin' && check.size > 48 * 1024) {
+      let thumbDir: string | undefined
       try {
-        const thumbDir = join(tmpdir(), 'beta-hub-thumbs')
-        await mkdir(thumbDir, { recursive: true })
-        const outPath = join(thumbDir, `${sha1Short(cacheKey)}.jpg`)
-        try {
-          await lstat(outPath)
-        } catch {
-          await execFileAsync('sips', ['-Z', '160', '-s', 'format', 'jpeg', '-s', 'formatOptions', '72', check.realPath, '--out', outPath], { timeout: 4000 })
-        }
+        thumbDir = await mkdtemp(join(tmpdir(), 'beta-hub-thumbs-'))
+        const outPath = join(thumbDir, 'preview.jpg')
+        await execFileAsync('sips', ['-Z', '160', '-s', 'format', 'jpeg', '-s', 'formatOptions', '72', check.realPath, '--out', outPath], { timeout: 4000 })
         const smallBuf = await readFile(outPath)
         if (smallBuf.length > 0 && smallBuf.length < 180 * 1024) {
           const url = `data:image/jpeg;base64,${smallBuf.toString('base64')}`
@@ -1675,6 +1799,8 @@ export class ReviewService {
         }
       } catch {
         // Fallback below
+      } finally {
+        if (thumbDir) await rm(thumbDir, { recursive: true, force: true }).catch(() => {})
       }
     }
 
@@ -1701,6 +1827,11 @@ export class ReviewService {
 
   async ensureServer(): Promise<{ url: string; port: number }> {
     if (this.server && this.serverPort) return { url: this.serverUrl(), port: this.serverPort }
+    if (!this.starting) this.starting = this.startServer().finally(() => { this.starting = undefined })
+    return this.starting
+  }
+
+  private async startServer(): Promise<{ url: string; port: number }> {
     this.serverToken = randomBytes(18).toString('hex')
     const srv = createServer((req, res) => { void this.handleHttp(req, res) })
     await new Promise<void>((resolvePromise, rejectPromise) => {
@@ -1727,8 +1858,8 @@ export class ReviewService {
         return
       }
       const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
-      const end = m[2] ? Math.min(size - 1, Number(m[2])) : size - 1
-      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
+      const end = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1
+      if ((!m[1] && !m[2]) || Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
         res.writeHead(416, { 'Content-Range': `bytes */${size}` })
         res.end()
         return
@@ -1742,6 +1873,7 @@ export class ReviewService {
       })
       const stream: ReadStream = createReadStream(filePath, { start, end })
       stream.on('error', () => { if (!res.headersSent) sendText(res, 500, 'Read failed'); else res.end() })
+      res.once('close', () => stream.destroy())
       stream.pipe(res)
       return
     }
@@ -1753,6 +1885,7 @@ export class ReviewService {
     })
     const stream: ReadStream = createReadStream(filePath)
     stream.on('error', () => { if (!res.headersSent) sendText(res, 500, 'Read failed'); else res.end() })
+    res.once('close', () => stream.destroy())
     stream.pipe(res)
   }
 
@@ -1843,6 +1976,11 @@ export class ReviewService {
         sendJson(res, 200, await this.moveReviewTabToWindow())
         return
       }
+      if (req.method === 'POST' && path === '/api/export') {
+        const markdown = await this.getExportMarkdown(JSON.parse(await readBody(req)))
+        sendJson(res, 200, { markdown })
+        return
+      }
       if (req.method === 'GET' && path === '/api/export') {
         sendText(res, 200, await this.getExportMarkdown(), 'text/markdown; charset=utf-8')
         return
@@ -1853,19 +1991,29 @@ export class ReviewService {
         const cropPath = join(this.feedbackRoot(), 'crops', `${cropId}.png`)
         try {
           const st = await lstat(cropPath)
+          if (!st.isFile() || !isWithinRoot(await realpath(cropPath),await realpath(this.feedbackRoot()))) throw new Error('Invalid crop')
           this.streamWithRange(req, res, cropPath, st.size, 'image/png')
         } catch {
           sendText(res, 404, 'Crop not found')
         }
         return
       }
-      if (req.method === 'GET' && (path.startsWith('/img/') || path.startsWith('/media/'))) {
-        const prefix = path.startsWith('/media/') ? '/media/' : '/img/'
-        const segs = path.slice(prefix.length).split('/')
-        const itemId = decodeURIComponent(segs[0] ?? '')
-        const side = segs[1] === 'after' ? 'after' : 'before'
+      if (req.method === 'GET' && (path.startsWith('/img/') || path.startsWith('/media/') || path.startsWith('/thumb/'))) {
+        const [, kind, encodedId, requestedSide] = path.split('/')
+        const itemId = decodeURIComponent(encodedId ?? '')
+        const side = requestedSide === 'after' ? 'after' : 'before'
         const item = this.lastScan.items.find((x) => x.id === itemId)
         if (!item) { sendText(res, 404, 'Item not found'); return }
+        if (kind === 'thumb') {
+          const thumb = await this.getThumbnail(itemId, side)
+          if (!thumb.ok) { sendText(res, 404, 'Thumbnail unavailable'); return }
+          const data = /^data:(image\/[\w+.-]+);base64,/.exec(thumb.url)
+          if (data) {
+            res.writeHead(200, { 'Content-Type': data[1], 'Cache-Control': 'private, no-store' })
+            res.end(Buffer.from(thumb.url.slice(data[0].length), 'base64'))
+            return
+          }
+        }
         const ref = side === 'after' && item.after ? item.after : item.before
         const check = await validateSafeMediaPath(ref.path, this.lastScan.roots, { allowVideo: true, allowAudio: true })
         if (!check.ok) {
@@ -1921,6 +2069,7 @@ export class ReviewService {
 
   async stop(): Promise<void> {
     this.thumbs.clear()
+    await this.starting?.catch(() => {})
     const srv = this.server
     this.server = null
     this.serverPort = 0

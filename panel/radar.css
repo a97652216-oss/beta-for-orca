@@ -203,3 +203,19 @@ html[data-theme=electric] .classic[data-tone=running] .tag {
 }
 html[data-theme=electric] .classic[data-tone=running] .pfp {border-color:var(--work-live)}
 .person-card[data-tone=running][data-review=true] .active-label:after {content:' ●';color:var(--ambra)}
+
+/* Preserve the single-row team map. Narrow cells keep the full accessible label. */
+.unit-task,.unit time {display:block;font-size:var(--owner-sub,11px);color:var(--testo2);max-width:100%}
+.unit-task {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.unit.lead .unit-task {max-width:min(22ch,42vw)}
+.owners.is-narrow :is(.unit-task,time) {display:none}
+.unit-alert,.work-alert {display:flex;gap:6px;text-align:left;align-items:baseline;padding:6px 8px;font-size:12px;color:var(--signal);border-left:2px solid currentColor;background:var(--pan);border-radius:var(--al-r-chip);overflow-wrap:anywhere}
+.unit-alert {margin-top:4px;width:100%;min-width:0}
+.unit-alert time {margin-left:auto;font-size:11px}
+.narrow-task {display:none}
+.map-scroll:has(.owners.is-narrow) ~ .narrow-task {display:flex}
+.unit-alert b {flex:none;max-width:60%}
+.unit-alert span {color:var(--testo2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.unit-alert:hover {background:var(--sopra)}
+.trace .trace-note {color:var(--ambra)}
+.trace[data-tone=fault] .trace-note {color:var(--signal)}
